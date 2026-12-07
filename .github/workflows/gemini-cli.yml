@@ -1,0 +1,49 @@
+name: Gemini Coding Agent
+
+on:
+  issue_comment:
+    types: [created]
+  issues:
+    types: [opened]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+jobs:
+  gemini-agent:
+    # Hanya berjalan jika komentar atau judul/isi issue menyebut @gemini-cli
+    # Dan hanya dijalankan jika dipicu oleh pemilik repositori (keamanan agar orang luar tidak menghabiskan kuota API Anda)
+    if: |
+      (github.event.issue.user.login == github.repository_owner || github.event.comment.user.login == github.repository_owner) &&
+      (contains(github.event.comment.body, '@gemini-cli') || contains(github.event.issue.body, '@gemini-cli'))
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gemini CLI Agent
+        uses: google-github-actions/run-gemini-cli@v0
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          # Menggunakan model Gemini Pro untuk tugas coding kompleks
+          gemini_model: "gemini-2.5-pro"
+          prompt: |
+            Anda adalah asisten developer Android (Kotlin & Jetpack Compose) untuk repositori ini.
+            Baca permintaan tugas berikut dari GitHub Issue:
+            Judul Issue: ${{ github.event.issue.title }}
+            Isi Issue: ${{ github.event.issue.body }}
+            Komentar Pemicu: ${{ github.event.comment.body }}
+
+            Instruksi eksekusi:
+            1. Periksa struktur proyek dan file Kotlin/Gradle yang relevan di repositori ini.
+            2. Buat branch baru (misalnya `gemini/fix-issue-${{ github.event.issue.number }}`), lakukan perubahan kode sesuai permintaan secara lengkap tanpa placeholder.
+            3. Commit dan push branch tersebut ke origin.
+            4. Buka Pull Request baru menuju branch `main` menggunakan `gh pr create` yang merujuk ke issue #${{ github.event.issue.number }}.
+            5. Berikan komentar balasan singkat pada issue #${{ github.event.issue.number }} menggunakan `gh issue comment` yang berisi ringkasan file yang diubah dan tautan Pull Request-nya.
