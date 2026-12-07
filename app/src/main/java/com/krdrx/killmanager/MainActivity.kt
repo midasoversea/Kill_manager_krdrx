@@ -75,7 +75,9 @@ data class AppProcessItem(
     val packageName: String,
     val icon: Drawable,
     val isSystem: Boolean,
-    val isSuspended: Boolean
+    val isSuspended: Boolean,
+    val ramMb: Int,
+    val isRunning: Boolean
 )
 
 class MainActivity : ComponentActivity() {
@@ -114,36 +116,43 @@ fun KillManagerApp() {
     var searchQuery by remember { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
     var showSystemApps by remember { mutableStateOf(false) }
+    var onlyRunning by remember { mutableStateOf(true) }
     var appList by remember { mutableStateOf<List<AppProcessItem>>(emptyList()) }
     var selectedAppForSheet by remember { mutableStateOf<AppProcessItem?>(null) }
     var whitelist by remember {
-        mutableStateOf(setOf("com.krdrx.killmanager", "moe.shizuku.privileged.api"))
+        mutableStateOf(setOf("com.krdrx.killmanager", "moe.shizuku.privileged.api", "com.google.android.gms"))
     }
 
     fun loadApps() {
         scope.launch {
             val loaded = withContext(Dispatchers.IO) {
                 val pm = context.packageManager
+                val runningMap = ShellExecutor.getRunningPackageMemoryMap()
                 pm.getInstalledApplications(PackageManager.GET_META_DATA)
                     .mapNotNull { info ->
                         val isSys = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
                         if (!showSystemApps && isSys) return@mapNotNull null
+                        val ram = runningMap[info.packageName] ?: 0
+                        val running = runningMap.containsKey(info.packageName)
+                        if (onlyRunning && runningMap.isNotEmpty() && !running) return@mapNotNull null
                         val isSusp = (info.flags and ApplicationInfo.FLAG_SUSPENDED) != 0
                         AppProcessItem(
                             name = info.loadLabel(pm).toString(),
                             packageName = info.packageName,
                             icon = info.loadIcon(pm),
                             isSystem = isSys,
-                            isSuspended = isSusp
+                            isSuspended = isSusp,
+                            ramMb = ram,
+                            isRunning = running
                         )
                     }
-                    .sortedBy { it.name.lowercase() }
+                    .sortedByDescending { it.ramMb }
             }
             appList = loaded
         }
     }
 
-    LaunchedEffect(showSystemApps) {
+    LaunchedEffect(showSystemApps, onlyRunning) {
         loadApps()
     }
 
@@ -186,11 +195,32 @@ fun KillManagerApp() {
                             unfocusedIndicatorColor = Color.Transparent
                         )
                     )
+                    IconButton(onClick = { loadApps() }) {
+                        Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                    }
                     Box {
                         IconButton(onClick = { showMenu = true }) {
                             Icon(Icons.Default.MoreVert, contentDescription = "Menu")
                         }
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(if (onlyRunning) "Tampilkan Semua Terinstal" else "Hanya Proses Aktif")
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    onlyRunning = !onlyRunning
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(if (showSystemApps) "Sembunyikan App Sistem" else "Tampilkan App Sistem")
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    showSystemApps = !showSystemApps
+                                }
+                            )
                             DropdownMenuItem(
                                 text = { Text("Cek / Minta Izin Shizuku") },
                                 onClick = {
@@ -202,15 +232,6 @@ fun KillManagerApp() {
                                         "Shizuku Belum Siap"
                                     }
                                     Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = {
-                                    Text(if (showSystemApps) "Sembunyikan App Sistem" else "Tampilkan App Sistem")
-                                },
-                                onClick = {
-                                    showMenu = false
-                                    showSystemApps = !showSystemApps
                                 }
                             )
                         }
@@ -268,13 +289,18 @@ fun KillManagerApp() {
                                 fontWeight = FontWeight.SemiBold,
                                 style = MaterialTheme.typography.bodyLarge
                             )
+                            val subText = when {
+                                app.isSuspended -> "Frozen (Suspended)"
+                                app.isRunning -> "RAM: ${app.ramMb} MB"
+                                else -> "Tidak aktif"
+                            }
                             Text(
-                                text = if (app.isSuspended) "Status: Frozen (Suspended)" else app.packageName,
+                                text = subText,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        if (!isProtected) {
+                        if (!isProtected && app.isRunning) {
                             IconButton(onClick = {
                                 scope.launch(Dispatchers.IO) {
                                     val (ok, msg) = ShellExecutor.forceStop(app.packageName)
@@ -284,6 +310,7 @@ fun KillManagerApp() {
                                             if (ok) "Killed: ${app.name}" else msg,
                                             Toast.LENGTH_SHORT
                                         ).show()
+                                        if (ok) loadApps()
                                     }
                                 }
                             }) {
@@ -319,6 +346,7 @@ fun KillManagerApp() {
                         onClick = {
                             scope.launch(Dispatchers.IO) {
                                 ShellExecutor.forceStop(target.packageName)
+                                loadApps()
                             }
                             selectedAppForSheet = null
                         }
@@ -345,6 +373,7 @@ fun KillManagerApp() {
                             scope.launch(Dispatchers.IO) {
                                 ShellExecutor.forceStop(target.packageName)
                                 ShellExecutor.lockBackground(target.packageName, true)
+                                loadApps()
                             }
                             selectedAppForSheet = null
                         }
@@ -404,7 +433,7 @@ fun ResourcesScreen(modifier: Modifier = Modifier, totalApps: Int) {
         Spacer(Modifier.height(12.dp))
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
-                Text("Aplikasi Terpantau: $totalApps")
+                Text("Aplikasi Aktif Terpantau: $totalApps")
                 Text("Alokasi Heap Aplikasi: $usedMemMb MB")
                 Text(
                     text = "Status Shizuku: ${

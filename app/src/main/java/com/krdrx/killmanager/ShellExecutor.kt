@@ -44,16 +44,30 @@ object ShellExecutor {
         }
     }
 
+    // Mengambil daftar packageName yang benar-benar memiliki proses aktif beserta RAM (MB)
+    fun getRunningPackageMemoryMap(): Map<String, Int> {
+        val (ok, output) = runCommand("ps -A -o RSS,NAME")
+        if (!ok || output.isBlank()) return emptyMap()
+        val result = mutableMapOf<String, Int>()
+        output.lineSequence().drop(1).forEach { line ->
+            val parts = line.trim().split(Regex("\\s+"), limit = 2)
+            if (parts.size == 2) {
+                val rssKb = parts[0].toIntOrNull() ?: 0
+                val procName = parts[1].substringBefore(":")
+                if (procName.contains(".")) {
+                    val mb = rssKb / 1024
+                    result[procName] = (result[procName] ?: 0) + mb
+                }
+            }
+        }
+        return result
+    }
+
     fun forceStop(pkg: String): Pair<Boolean, String> = runCommand("am force-stop $pkg")
 
     fun suspendApp(pkg: String, suspend: Boolean): Pair<Boolean, String> {
         val flag = if (suspend) "" else "--unsuspend "
         return runCommand("pm suspend $flag$pkg")
-    }
-
-    fun disableApp(pkg: String, disable: Boolean): Pair<Boolean, String> {
-        val action = if (disable) "disable-user --user 0" else "enable"
-        return runCommand("pm $action $pkg")
     }
 
     fun lockBackground(pkg: String, lock: Boolean): Pair<Boolean, String> {
