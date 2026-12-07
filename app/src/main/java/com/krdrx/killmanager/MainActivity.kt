@@ -1,5 +1,6 @@
 package com.krdrx.killmanager
 
+import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
@@ -25,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
@@ -37,6 +39,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -113,15 +116,27 @@ class MainActivity : ComponentActivity() {
 fun KillManagerApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val prefs = remember { context.getSharedPreferences("killmanager_prefs", Context.MODE_PRIVATE) }
+    val defaultWhitelist = remember {
+        setOf("com.krdrx.killmanager", "moe.shizuku.privileged.api", "com.google.android.gms")
+    }
+
     var selectedTab by remember { mutableIntStateOf(1) }
     var searchQuery by remember { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
     var showSystemApps by remember { mutableStateOf(false) }
     var onlyRunning by remember { mutableStateOf(true) }
+    var isKillingAll by remember { mutableStateOf(false) }
     var appList by remember { mutableStateOf<List<AppProcessItem>>(emptyList()) }
     var selectedAppForSheet by remember { mutableStateOf<AppProcessItem?>(null) }
     var whitelist by remember {
-        mutableStateOf(setOf("com.krdrx.killmanager", "moe.shizuku.privileged.api", "com.google.android.gms"))
+        val saved = prefs.getStringSet("whitelist_pkgs", null)
+        mutableStateOf(saved ?: defaultWhitelist)
+    }
+
+    fun updateWhitelist(newSet: Set<String>) {
+        whitelist = newSet
+        prefs.edit().putStringSet("whitelist_pkgs", newSet).apply()
     }
 
     fun loadApps() {
@@ -141,7 +156,6 @@ fun KillManagerApp() {
                         val isSusp = (freshInfo.flags and ApplicationInfo.FLAG_SUSPENDED) != 0
                         val ram = runningMap[info.packageName] ?: 0
                         val running = runningMap.containsKey(info.packageName)
-                        // Tetap tampilkan aplikasi yang sedang Frozen agar mudah di-unfreeze
                         if (onlyRunning && runningMap.isNotEmpty() && !running && !isSusp) return@mapNotNull null
                         AppProcessItem(
                             name = freshInfo.loadLabel(pm).toString(),
@@ -172,6 +186,10 @@ fun KillManagerApp() {
                     it.packageName.contains(searchQuery, ignoreCase = true)
             }
         }
+    }
+
+    val killableTargets = remember(appList, whitelist) {
+        appList.filter { !it.isSystem && !whitelist.contains(it.packageName) && it.isRunning && !it.isSuspended }
     }
 
     Scaffold(
@@ -246,6 +264,34 @@ fun KillManagerApp() {
                 }
             }
         },
+        floatingActionButton = {
+            if (selectedTab == 1 && killableTargets.isNotEmpty() && !isKillingAll) {
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        isKillingAll = true
+                        scope.launch(Dispatchers.IO) {
+                            var killedCount = 0
+                            killableTargets.forEach { target ->
+                                val (ok, _) = ShellExecutor.forceStop(target.packageName)
+                                if (ok) killedCount++
+                            }
+                            delay(350)
+                            withContext(Dispatchers.Main) {
+                                isKillingAll = false
+                                Toast.makeText(
+                                    context,
+                                    "Kill All selesai: $killedCount aplikasi dimatikan",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                loadApps()
+                            }
+                        }
+                    },
+                    icon = { Icon(Icons.Default.Clear, contentDescription = "Kill All") },
+                    text = { Text("Kill All (${killableTargets.size})") }
+                )
+            }
+        },
         bottomBar = {
             NavigationBar {
                 NavigationBarItem(
@@ -270,7 +316,8 @@ fun KillManagerApp() {
                     .padding(innerPadding)
             ) {
                 items(filteredApps, key = { it.packageName }) { app ->
-                    val isProtected = app.isSystem || whitelist.contains(app.packageName)
+                    val isWhitelisted = whitelist.contains(app.packageName)
+                    val isProtected = app.isSystem || isWhitelisted
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -302,16 +349,18 @@ fun KillManagerApp() {
                             )
                             val subText = when {
                                 app.isSuspended -> "Frozen (Ketuk untuk Unfreeze)"
+                                isWhitelisted && app.isRunning -> "RAM: ${app.ramMb} MB • Whitelisted"
                                 app.isRunning -> "RAM: ${app.ramMb} MB"
+                                isWhitelisted -> "Whitelisted"
                                 else -> "Tidak aktif"
                             }
                             Text(
                                 text = subText,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (app.isSuspended) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                color = when {
+                                    app.isSuspended -> MaterialTheme.colorScheme.primary
+                                    isWhitelisted -> MaterialTheme.colorScheme.tertiary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 }
                             )
                         }
@@ -339,7 +388,8 @@ fun KillManagerApp() {
         } else {
             ResourcesScreen(
                 modifier = Modifier.padding(innerPadding),
-                totalApps = appList.size
+                totalApps = appList.size,
+                whitelistCount = whitelist.size
             )
         }
 
@@ -428,11 +478,12 @@ fun KillManagerApp() {
                             "Lindungi (Whitelist ala KillMyApps)"
                         },
                         onClick = {
-                            whitelist = if (whitelist.contains(target.packageName)) {
+                            val updated = if (whitelist.contains(target.packageName)) {
                                 whitelist - target.packageName
                             } else {
                                 whitelist + target.packageName
                             }
+                            updateWhitelist(updated)
                             selectedAppForSheet = null
                         }
                     )
@@ -459,7 +510,7 @@ fun ActionOptionRow(icon: ImageVector, title: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun ResourcesScreen(modifier: Modifier = Modifier, totalApps: Int) {
+fun ResourcesScreen(modifier: Modifier = Modifier, totalApps: Int, whitelistCount: Int) {
     val runtime = Runtime.getRuntime()
     val usedMemMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
     Column(
@@ -476,6 +527,7 @@ fun ResourcesScreen(modifier: Modifier = Modifier, totalApps: Int) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("Aplikasi Aktif / Frozen: $totalApps")
+                Text("Aplikasi Dilindungi (Whitelist): $whitelistCount")
                 Text("Alokasi Heap Aplikasi: $usedMemMb MB")
                 Text(
                     text = "Status Shizuku: ${
