@@ -66,6 +66,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
@@ -132,21 +133,27 @@ fun KillManagerApp() {
                     .mapNotNull { info ->
                         val isSys = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
                         if (!showSystemApps && isSys) return@mapNotNull null
+                        val freshInfo = try {
+                            pm.getApplicationInfo(info.packageName, 0)
+                        } catch (_: Exception) {
+                            info
+                        }
+                        val isSusp = (freshInfo.flags and ApplicationInfo.FLAG_SUSPENDED) != 0
                         val ram = runningMap[info.packageName] ?: 0
                         val running = runningMap.containsKey(info.packageName)
-                        if (onlyRunning && runningMap.isNotEmpty() && !running) return@mapNotNull null
-                        val isSusp = (info.flags and ApplicationInfo.FLAG_SUSPENDED) != 0
+                        // Tetap tampilkan aplikasi yang sedang Frozen agar mudah di-unfreeze
+                        if (onlyRunning && runningMap.isNotEmpty() && !running && !isSusp) return@mapNotNull null
                         AppProcessItem(
-                            name = info.loadLabel(pm).toString(),
-                            packageName = info.packageName,
-                            icon = info.loadIcon(pm),
+                            name = freshInfo.loadLabel(pm).toString(),
+                            packageName = freshInfo.packageName,
+                            icon = freshInfo.loadIcon(pm),
                             isSystem = isSys,
                             isSuspended = isSusp,
                             ramMb = ram,
                             isRunning = running
                         )
                     }
-                    .sortedByDescending { it.ramMb }
+                    .sortedWith(compareByDescending<AppProcessItem> { it.isSuspended }.thenByDescending { it.ramMb })
             }
             appList = loaded
         }
@@ -205,7 +212,7 @@ fun KillManagerApp() {
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                             DropdownMenuItem(
                                 text = {
-                                    Text(if (onlyRunning) "Tampilkan Semua Terinstal" else "Hanya Proses Aktif")
+                                    Text(if (onlyRunning) "Tampilkan Semua Terinstal" else "Hanya Proses Aktif + Frozen")
                                 },
                                 onClick = {
                                     showMenu = false
@@ -268,13 +275,17 @@ fun KillManagerApp() {
                         modifier = Modifier
                             .fillMaxWidth()
                             .combinedClickable(
-                                onClick = {},
+                                onClick = {
+                                    if (app.isSuspended) {
+                                        selectedAppForSheet = app
+                                    }
+                                },
                                 onLongClick = { selectedAppForSheet = app }
                             )
                             .padding(horizontal = 20.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val bmp = remember(app.packageName) {
+                        val bmp = remember(app.packageName, app.isSuspended) {
                             app.icon.toBitmap(96, 96).asImageBitmap()
                         }
                         Image(
@@ -290,24 +301,29 @@ fun KillManagerApp() {
                                 style = MaterialTheme.typography.bodyLarge
                             )
                             val subText = when {
-                                app.isSuspended -> "Frozen (Suspended)"
+                                app.isSuspended -> "Frozen (Ketuk untuk Unfreeze)"
                                 app.isRunning -> "RAM: ${app.ramMb} MB"
                                 else -> "Tidak aktif"
                             }
                             Text(
                                 text = subText,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (app.isSuspended) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                }
                             )
                         }
-                        if (!isProtected && app.isRunning) {
+                        if (!isProtected && app.isRunning && !app.isSuspended) {
                             IconButton(onClick = {
                                 scope.launch(Dispatchers.IO) {
                                     val (ok, msg) = ShellExecutor.forceStop(app.packageName)
+                                    delay(250)
                                     withContext(Dispatchers.Main) {
                                         Toast.makeText(
                                             context,
-                                            if (ok) "Killed: ${app.name}" else msg,
+                                            if (ok) "Killed: ${app.name}" else "Gagal: $msg",
                                             Toast.LENGTH_SHORT
                                         ).show()
                                         if (ok) loadApps()
@@ -345,8 +361,16 @@ fun KillManagerApp() {
                         title = "Force Stop (Kill Proses)",
                         onClick = {
                             scope.launch(Dispatchers.IO) {
-                                ShellExecutor.forceStop(target.packageName)
-                                loadApps()
+                                val (ok, msg) = ShellExecutor.forceStop(target.packageName)
+                                delay(250)
+                                withContext(Dispatchers.Main) {
+                                    Toast.makeText(
+                                        context,
+                                        if (ok) "Killed: ${target.name}" else "Gagal: $msg",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    loadApps()
+                                }
                             }
                             selectedAppForSheet = null
                         }
@@ -359,9 +383,19 @@ fun KillManagerApp() {
                             "Freeze (Suspend App ala Hail)"
                         },
                         onClick = {
+                            val shouldSuspend = !target.isSuspended
                             scope.launch(Dispatchers.IO) {
-                                ShellExecutor.suspendApp(target.packageName, !target.isSuspended)
-                                loadApps()
+                                val (ok, msg) = ShellExecutor.suspendApp(target.packageName, shouldSuspend)
+                                delay(300)
+                                withContext(Dispatchers.Main) {
+                                    val label = if (shouldSuspend) "Frozen" else "Unfrozen"
+                                    Toast.makeText(
+                                        context,
+                                        if (ok) "$label: ${target.name}" else "Gagal: $msg",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                    loadApps()
+                                }
                             }
                             selectedAppForSheet = null
                         }
@@ -372,8 +406,16 @@ fun KillManagerApp() {
                         onClick = {
                             scope.launch(Dispatchers.IO) {
                                 ShellExecutor.forceStop(target.packageName)
-                                ShellExecutor.lockBackground(target.packageName, true)
-                                loadApps()
+                                val (ok, msg) = ShellExecutor.lockBackground(target.packageName, true)
+                                delay(250)
+                                withContext(Dispatchers.Main) {
+                                    Toast.makeText(
+                                        context,
+                                        if (ok) "Background Locked: ${target.name}" else "Gagal: $msg",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    loadApps()
+                                }
                             }
                             selectedAppForSheet = null
                         }
@@ -433,7 +475,7 @@ fun ResourcesScreen(modifier: Modifier = Modifier, totalApps: Int) {
         Spacer(Modifier.height(12.dp))
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
-                Text("Aplikasi Aktif Terpantau: $totalApps")
+                Text("Aplikasi Aktif / Frozen: $totalApps")
                 Text("Alokasi Heap Aplikasi: $usedMemMb MB")
                 Text(
                     text = "Status Shizuku: ${

@@ -35,16 +35,18 @@ object ShellExecutor {
             )
             method.isAccessible = true
             val process = method.invoke(null, arrayOf("sh", "-c", cmd), null, null) as ShizukuRemoteProcess
-            val reader = BufferedReader(InputStreamReader(process.inputStream))
-            val output = reader.readText()
+            val outReader = BufferedReader(InputStreamReader(process.inputStream))
+            val errReader = BufferedReader(InputStreamReader(process.errorStream))
+            val stdout = outReader.readText().trim()
+            val stderr = errReader.readText().trim()
             val exitCode = process.waitFor()
-            Pair(exitCode == 0, output.trim())
+            val combinedMsg = listOf(stdout, stderr).filter { it.isNotEmpty() }.joinToString(" | ")
+            Pair(exitCode == 0, combinedMsg)
         } catch (e: Exception) {
             Pair(false, e.message ?: "Error eksekusi shell")
         }
     }
 
-    // Mengambil daftar packageName yang benar-benar memiliki proses aktif beserta RAM (MB)
     fun getRunningPackageMemoryMap(): Map<String, Int> {
         val (ok, output) = runCommand("ps -A -o RSS,NAME")
         if (!ok || output.isBlank()) return emptyMap()
@@ -66,8 +68,17 @@ object ShellExecutor {
     fun forceStop(pkg: String): Pair<Boolean, String> = runCommand("am force-stop $pkg")
 
     fun suspendApp(pkg: String, suspend: Boolean): Pair<Boolean, String> {
-        val flag = if (suspend) "" else "--unsuspend "
-        return runCommand("pm suspend $flag$pkg")
+        return if (suspend) {
+            val res = runCommand("pm suspend --user 0 $pkg")
+            if (res.first) res else runCommand("pm suspend $pkg")
+        } else {
+            // Mencoba perintah unsuspend standar Android 11+ serta cadangan tanpa --user 0
+            val res1 = runCommand("pm unsuspend --user 0 $pkg")
+            if (res1.first) return res1
+            val res2 = runCommand("pm unsuspend $pkg")
+            if (res2.first) return res2
+            runCommand("pm suspend --unsuspend $pkg")
+        }
     }
 
     fun lockBackground(pkg: String, lock: Boolean): Pair<Boolean, String> {
