@@ -2,6 +2,7 @@ package com.krdrx.killmanager
 
 import android.content.pm.PackageManager
 import rikka.shizuku.Shizuku
+import rikka.shizuku.ShizukuRemoteProcess
 import java.io.BufferedReader
 import java.io.InputStreamReader
 
@@ -26,7 +27,14 @@ object ShellExecutor {
     fun runCommand(cmd: String): Pair<Boolean, String> {
         if (!isShizukuReady()) return Pair(false, "Shizuku belum aktif atau izin ditolak")
         return try {
-            val process = Shizuku.newProcess(arrayOf("sh", "-c", cmd), null, null)
+            val method = Shizuku::class.java.getDeclaredMethod(
+                "newProcess",
+                Array<String>::class.java,
+                Array<String>::class.java,
+                String::class.java
+            )
+            method.isAccessible = true
+            val process = method.invoke(null, arrayOf("sh", "-c", cmd), null, null) as ShizukuRemoteProcess
             val reader = BufferedReader(InputStreamReader(process.inputStream))
             val output = reader.readText()
             val exitCode = process.waitFor()
