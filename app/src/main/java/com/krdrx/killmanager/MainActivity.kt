@@ -9,20 +9,28 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material.icons.outlined.PlayArrow
-import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -68,7 +76,7 @@ class MainActivity : ComponentActivity() {
 fun KillManagerApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var selectedTab by remember { mutableIntStateOf(1) } // 0: Resources, 1: Processes
+    var selectedTab by remember { mutableIntStateOf(1) }
     var searchQuery by remember { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
     var showSystemApps by remember { mutableStateOf(false) }
@@ -133,8 +141,8 @@ fun KillManagerApp() {
                         colors = TextFieldDefaults.colors(
                             focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                             unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
-                            unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent
+                            focusedIndicatorColor = Color.Transparent,
+                            unfocusedIndicatorColor = Color.Transparent
                         )
                     )
                     Box {
@@ -168,13 +176,13 @@ fun KillManagerApp() {
                 NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Outlined.Speed, contentDescription = "Resources") },
+                    icon = { Icon(Icons.Default.Settings, contentDescription = "Resources") },
                     label = { Text("Resources") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
-                    icon = { Icon(Icons.Outlined.PlayArrow, contentDescription = "Processes") },
+                    icon = { Icon(Icons.Default.PlayArrow, contentDescription = "Processes") },
                     label = { Text("Processes") }
                 )
             }
@@ -234,48 +242,63 @@ fun KillManagerApp() {
                     Text(target.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                     Text(target.packageName, style = MaterialTheme.typography.bodySmall)
                     Spacer(Modifier.height(16.dp))
-                    ListItem(
-                        headlineContent = { Text("Force Stop (Kill Proses)") },
-                        leadingContent = { Icon(Icons.Default.Close, null) },
-                        modifier = Modifier.combinedClickable(onClick = {
+                    ActionOptionRow(
+                        icon = Icons.Default.Close,
+                        title = "Force Stop (Kill Proses)",
+                        onClick = {
                             scope.launch(Dispatchers.IO) { ShellExecutor.forceStop(target.packageName) }
                             selectedAppForSheet = null
-                        })
+                        }
                     )
-                    ListItem(
-                        headlineContent = { Text(if (target.isSuspended) "Unfreeze (Cairkan App)" else "Freeze (Suspend App ala Hail)") },
-                        leadingContent = { Icon(Icons.Default.AcUnit, null) },
-                        modifier = Modifier.combinedClickable(onClick = {
+                    ActionOptionRow(
+                        icon = Icons.Default.Refresh,
+                        title = if (target.isSuspended) "Unfreeze (Cairkan App)" else "Freeze (Suspend App ala Hail)",
+                        onClick = {
                             scope.launch(Dispatchers.IO) {
                                 ShellExecutor.suspendApp(target.packageName, !target.isSuspended)
                                 loadApps()
                             }
                             selectedAppForSheet = null
-                        })
+                        }
                     )
-                    ListItem(
-                        headlineContent = { Text("Lock Background (AppOps ala Appzuku)") },
-                        leadingContent = { Icon(Icons.Default.Lock, null) },
-                        modifier = Modifier.combinedClickable(onClick = {
+                    ActionOptionRow(
+                        icon = Icons.Default.Lock,
+                        title = "Lock Background (AppOps ala Appzuku)",
+                        onClick = {
                             scope.launch(Dispatchers.IO) {
                                 ShellExecutor.forceStop(target.packageName)
                                 ShellExecutor.lockBackground(target.packageName, true)
                             }
                             selectedAppForSheet = null
-                        })
+                        }
                     )
-                    ListItem(
-                        headlineContent = { Text(if (whitelist.contains(target.packageName)) "Hapus dari Whitelist" else "Lindungi (Whitelist ala KillMyApps)") },
-                        leadingContent = { Icon(Icons.Default.Shield, null) },
-                        modifier = Modifier.combinedClickable(onClick = {
+                    ActionOptionRow(
+                        icon = Icons.Default.Star,
+                        title = if (whitelist.contains(target.packageName)) "Hapus dari Whitelist" else "Lindungi (Whitelist ala KillMyApps)",
+                        onClick = {
                             whitelist = if (whitelist.contains(target.packageName)) whitelist - target.packageName else whitelist + target.packageName
                             selectedAppForSheet = null
-                        })
+                        }
                     )
                     Spacer(Modifier.height(16.dp))
                 }
             }
         }
+    }
+}
+
+@Composable
+fun ActionOptionRow(icon: ImageVector, title: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(icon, contentDescription = null)
+        Spacer(Modifier.width(16.dp))
+        Text(title, style = MaterialTheme.typography.bodyLarge)
     }
 }
 
