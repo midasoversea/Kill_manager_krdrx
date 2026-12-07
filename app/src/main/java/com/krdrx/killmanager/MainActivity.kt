@@ -1,0 +1,297 @@
+package com.krdrx.killmanager
+
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.graphics.drawable.Drawable
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.outlined.PlayArrow
+import androidx.compose.material.icons.outlined.Speed
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import rikka.shizuku.Shizuku
+
+data class AppProcessItem(
+    val name: String,
+    val packageName: String,
+    val icon: Drawable,
+    val isSystem: Boolean,
+    val isSuspended: Boolean
+)
+
+class MainActivity : ComponentActivity() {
+    private val permissionListener = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
+        val msg = if (grantResult == PackageManager.PERMISSION_GRANTED) "Shizuku Diizinkan" else "Izin Shizuku Ditolak"
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Shizuku.addRequestPermissionResultListener(permissionListener)
+        ShellExecutor.requestShizukuPermission()
+        setContent {
+            MaterialTheme {
+                KillManagerApp()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        Shizuku.removeRequestPermissionResultListener(permissionListener)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+fun KillManagerApp() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var selectedTab by remember { mutableIntStateOf(1) } // 0: Resources, 1: Processes
+    var searchQuery by remember { mutableStateOf("") }
+    var showMenu by remember { mutableStateOf(false) }
+    var showSystemApps by remember { mutableStateOf(false) }
+    var appList by remember { mutableStateOf<List<AppProcessItem>>(emptyList()) }
+    var selectedAppForSheet by remember { mutableStateOf<AppProcessItem?>(null) }
+    var whitelist by remember { mutableStateOf(setOf("com.krdrx.killmanager", "moe.shizuku.privileged.api")) }
+
+    fun loadApps() {
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                val pm = context.packageManager
+                pm.getInstalledApplications(PackageManager.GET_META_DATA)
+                    .mapNotNull { info ->
+                        val isSys = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                        if (!showSystemApps && isSys) return@mapNotNull null
+                        val isSusp = (info.flags and ApplicationInfo.FLAG_SUSPENDED) != 0
+                        AppProcessItem(
+                            name = info.loadLabel(pm).toString(),
+                            packageName = info.packageName,
+                            icon = info.loadIcon(pm),
+                            isSystem = isSys,
+                            isSuspended = isSusp
+                        )
+                    }
+                    .sortedBy { it.name.lowercase() }
+            }
+            appList = loaded
+        }
+    }
+
+    LaunchedEffect(showSystemApps) { loadApps() }
+
+    val filteredApps = remember(appList, searchQuery) {
+        if (searchQuery.isBlank()) appList
+        else appList.filter {
+            it.name.contains(searchQuery, ignoreCase = true) ||
+            it.packageName.contains(searchQuery, ignoreCase = true)
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceVariant
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Search, contentDescription = "Search")
+                    Spacer(Modifier.width(12.dp))
+                    TextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text("Search") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        colors = TextFieldDefaults.colors(
+                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                            focusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent,
+                            unfocusedIndicatorColor = androidx.compose.ui.graphics.Color.Transparent
+                        )
+                    )
+                    Box {
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(Icons.Default.MoreVert, contentDescription = "Menu")
+                        }
+                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Cek / Minta Izin Shizuku") },
+                                onClick = {
+                                    showMenu = false
+                                    ShellExecutor.requestShizukuPermission()
+                                    val status = if (ShellExecutor.isShizukuReady()) "Shizuku Aktif" else "Shizuku Belum Siap"
+                                    Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(if (showSystemApps) "Sembunyikan App Sistem" else "Tampilkan App Sistem") },
+                                onClick = {
+                                    showMenu = false
+                                    showSystemApps = !showSystemApps
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    icon = { Icon(Icons.Outlined.Speed, contentDescription = "Resources") },
+                    label = { Text("Resources") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    icon = { Icon(Icons.Outlined.PlayArrow, contentDescription = "Processes") },
+                    label = { Text("Processes") }
+                )
+            }
+        }
+    ) { innerPadding ->
+        if (selectedTab == 1) {
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                items(filteredApps, key = { it.packageName }) { app ->
+                    val isProtected = app.isSystem || whitelist.contains(app.packageName)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .combinedClickable(
+                                onClick = {},
+                                onLongClick = { selectedAppForSheet = app }
+                            )
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val bmp = remember(app.packageName) { app.icon.toBitmap(96, 96).asImageBitmap() }
+                        Image(bitmap = bmp, contentDescription = app.name, modifier = Modifier.size(40.dp))
+                        Spacer(Modifier.width(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(app.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                text = if (app.isSuspended) "Status: Frozen (Suspended)" else app.packageName,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        if (!isProtected) {
+                            IconButton(onClick = {
+                                scope.launch(Dispatchers.IO) {
+                                    val (ok, msg) = ShellExecutor.forceStop(app.packageName)
+                                    withContext(Dispatchers.Main) {
+                                        Toast.makeText(context, if (ok) "Killed: ${app.name}" else msg, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }) {
+                                Icon(Icons.Default.Close, contentDescription = "Force Stop")
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            ResourcesScreen(modifier = Modifier.padding(innerPadding), totalApps = appList.size)
+        }
+
+        selectedAppForSheet?.let { target ->
+            ModalBottomSheet(onDismissRequest = { selectedAppForSheet = null }) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text(target.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(target.packageName, style = MaterialTheme.typography.bodySmall)
+                    Spacer(Modifier.height(16.dp))
+                    ListItem(
+                        headlineContent = { Text("Force Stop (Kill Proses)") },
+                        leadingContent = { Icon(Icons.Default.Close, null) },
+                        modifier = Modifier.combinedClickable(onClick = {
+                            scope.launch(Dispatchers.IO) { ShellExecutor.forceStop(target.packageName) }
+                            selectedAppForSheet = null
+                        })
+                    )
+                    ListItem(
+                        headlineContent = { Text(if (target.isSuspended) "Unfreeze (Cairkan App)" else "Freeze (Suspend App ala Hail)") },
+                        leadingContent = { Icon(Icons.Default.AcUnit, null) },
+                        modifier = Modifier.combinedClickable(onClick = {
+                            scope.launch(Dispatchers.IO) {
+                                ShellExecutor.suspendApp(target.packageName, !target.isSuspended)
+                                loadApps()
+                            }
+                            selectedAppForSheet = null
+                        })
+                    )
+                    ListItem(
+                        headlineContent = { Text("Lock Background (AppOps ala Appzuku)") },
+                        leadingContent = { Icon(Icons.Default.Lock, null) },
+                        modifier = Modifier.combinedClickable(onClick = {
+                            scope.launch(Dispatchers.IO) {
+                                ShellExecutor.forceStop(target.packageName)
+                                ShellExecutor.lockBackground(target.packageName, true)
+                            }
+                            selectedAppForSheet = null
+                        })
+                    )
+                    ListItem(
+                        headlineContent = { Text(if (whitelist.contains(target.packageName)) "Hapus dari Whitelist" else "Lindungi (Whitelist ala KillMyApps)") },
+                        leadingContent = { Icon(Icons.Default.Shield, null) },
+                        modifier = Modifier.combinedClickable(onClick = {
+                            whitelist = if (whitelist.contains(target.packageName)) whitelist - target.packageName else whitelist + target.packageName
+                            selectedAppForSheet = null
+                        })
+                    )
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ResourcesScreen(modifier: Modifier = Modifier, totalApps: Int) {
+    val runtime = Runtime.getRuntime()
+    val usedMemMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
+    Column(modifier = modifier.fillMaxSize().padding(20.dp)) {
+        Text("Ringkasan Sistem", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(12.dp))
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("Aplikasi Terpantau: $totalApps")
+                Text("Alokasi Heap Aplikasi: $usedMemMb MB")
+                Text("Status Shizuku: ${if (ShellExecutor.isShizukuReady()) "Terhubung (Siap Eksekusi)" else "Belum Terhubung"}")
+            }
+        }
+    }
+}
