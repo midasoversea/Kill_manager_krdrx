@@ -1,14 +1,18 @@
 package com.krdrx.killmanager
 
+import android.Manifest
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -55,6 +59,8 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -79,6 +85,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.core.graphics.drawable.toBitmap
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.Dispatchers
@@ -145,15 +152,23 @@ class MainActivity : ComponentActivity() {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
+    private val notifPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+            syncAutoKillServiceState(this)
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Shizuku.addRequestPermissionResultListener(permissionListener)
         ShellExecutor.requestShizukuPermission()
+        syncAutoKillServiceState(this)
+
         setContent {
             val context = LocalContext.current
             val prefs = remember { context.getSharedPreferences("killmanager_prefs", Context.MODE_PRIVATE) }
-            // 0 = Ikuti Sistem, 1 = Light, 2 = Dark
             var themeMode by remember { mutableIntStateOf(prefs.getInt("theme_mode", 0)) }
+            var autoKillOnLock by remember { mutableStateOf(prefs.getBoolean("auto_kill_screen_lock", false)) }
+
             val systemDark = isSystemInDarkTheme()
             val useDarkTheme = when (themeMode) {
                 1 -> false
@@ -180,6 +195,18 @@ class MainActivity : ComponentActivity() {
                     onThemeModeChange = { newMode ->
                         themeMode = newMode
                         prefs.edit().putInt("theme_mode", newMode).apply()
+                    },
+                    autoKillOnLock = autoKillOnLock,
+                    onAutoKillOnLockChange = { enabled ->
+                        autoKillOnLock = enabled
+                        prefs.edit().putBoolean("auto_kill_screen_lock", enabled).apply()
+                        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            notifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            syncAutoKillServiceState(context)
+                        }
                     }
                 )
             }
@@ -190,13 +217,28 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
         Shizuku.removeRequestPermissionResultListener(permissionListener)
     }
+
+    companion object {
+        fun syncAutoKillServiceState(context: Context) {
+            val prefs = context.getSharedPreferences("killmanager_prefs", Context.MODE_PRIVATE)
+            val enabled = prefs.getBoolean("auto_kill_screen_lock", false)
+            val serviceIntent = Intent(context, AutoKillService::class.java)
+            if (enabled) {
+                ContextCompat.startForegroundService(context, serviceIntent)
+            } else {
+                context.stopService(serviceIntent)
+            }
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun KillManagerApp(
     themeMode: Int,
-    onThemeModeChange: (Int) -> Unit
+    onThemeModeChange: (Int) -> Unit,
+    autoKillOnLock: Boolean,
+    onAutoKillOnLockChange: (Boolean) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -205,7 +247,7 @@ fun KillManagerApp(
         setOf("com.krdrx.killmanager", "moe.shizuku.privileged.api", "com.google.android.gms")
     }
 
-    var selectedTab by remember { mutableIntStateOf(1) } // 0: Resources, 1: Processes, 2: Settings
+    var selectedTab by remember { mutableIntStateOf(1) }
     var searchQuery by remember { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
     var showSystemApps by remember { mutableStateOf(false) }
@@ -483,7 +525,8 @@ fun KillManagerApp(
             0 -> ResourcesScreen(
                 modifier = Modifier.padding(innerPadding),
                 totalApps = appList.size,
-                whitelistCount = whitelist.size
+                whitelistCount = whitelist.size,
+                autoKillEnabled = autoKillOnLock
             )
             1 -> LazyColumn(
                 modifier = Modifier
@@ -568,7 +611,9 @@ fun KillManagerApp(
             2 -> SettingsScreen(
                 modifier = Modifier.padding(innerPadding),
                 themeMode = themeMode,
-                onThemeModeChange = onThemeModeChange
+                onThemeModeChange = onThemeModeChange,
+                autoKillOnLock = autoKillOnLock,
+                onAutoKillOnLockChange = onAutoKillOnLockChange
             )
         }
 
@@ -703,7 +748,12 @@ fun ActionOptionRow(icon: ImageVector, title: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun ResourcesScreen(modifier: Modifier = Modifier, totalApps: Int, whitelistCount: Int) {
+fun ResourcesScreen(
+    modifier: Modifier = Modifier,
+    totalApps: Int,
+    whitelistCount: Int,
+    autoKillEnabled: Boolean
+) {
     val runtime = Runtime.getRuntime()
     val usedMemMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
     Column(
@@ -737,6 +787,11 @@ fun ResourcesScreen(modifier: Modifier = Modifier, totalApps: Int, whitelistCoun
                 )
                 Spacer(Modifier.height(6.dp))
                 Text(
+                    text = "Auto Kill on Screen Lock: ${if (autoKillEnabled) "Aktif" else "Nonaktif"}",
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
                     text = "Alokasi Heap Aplikasi: $usedMemMb MB",
                     color = MaterialTheme.colorScheme.onSurface
                 )
@@ -757,7 +812,9 @@ fun ResourcesScreen(modifier: Modifier = Modifier, totalApps: Int, whitelistCoun
 fun SettingsScreen(
     modifier: Modifier = Modifier,
     themeMode: Int,
-    onThemeModeChange: (Int) -> Unit
+    onThemeModeChange: (Int) -> Unit,
+    autoKillOnLock: Boolean,
+    onAutoKillOnLockChange: (Boolean) -> Unit
 ) {
     val options = listOf(
         0 to "Ikuti Tema Sistem",
@@ -769,6 +826,54 @@ fun SettingsScreen(
             .fillMaxSize()
             .padding(20.dp)
     ) {
+        Text(
+            text = "Otomatisasi Proses",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Spacer(Modifier.height(12.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onAutoKillOnLockChange(!autoKillOnLock) }
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Auto Kill on Screen Lock",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Otomatis paksa berhenti aplikasi aktif di luar whitelist saat layar dikunci",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Spacer(Modifier.width(12.dp))
+                Switch(
+                    checked = autoKillOnLock,
+                    onCheckedChange = onAutoKillOnLockChange,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary
+                    )
+                )
+            }
+        }
+
+        Spacer(Modifier.height(24.dp))
         Text(
             text = "Tampilan & Tema",
             style = MaterialTheme.typography.titleMedium,
