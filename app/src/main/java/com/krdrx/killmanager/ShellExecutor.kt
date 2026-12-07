@@ -15,8 +15,11 @@ object ShellExecutor {
     }
 
     fun requestShizukuPermission(requestCode: Int = 1001) {
-        if (Shizuku.pingBinder() && Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
-            Shizuku.requestPermission(requestCode)
+        try {
+            if (Shizuku.pingBinder() && Shizuku.checkSelfPermission() != PackageManager.PERMISSION_GRANTED) {
+                Shizuku.requestPermission(requestCode)
+            }
+        } catch (_: Exception) {
         }
     }
 
@@ -33,8 +36,20 @@ object ShellExecutor {
         }
     }
 
-    fun forceStop(pkg: String) = runCommand("am force-stop $pkg")
-    fun suspendApp(pkg: String, suspend: Boolean) = runCommand("pm suspend ${if (suspend) "" else "--unsuspend "}$pkg")
-    fun disableApp(pkg: String, disable: Boolean) = runCommand("pm ${if (disable) "disable-user --user 0" else "enable"} $pkg")
-    fun lockBackground(pkg: String, lock: Boolean) = runCommand("cmd appops set $pkg RUN_IN_BACKGROUND ${if (lock) "ignore" else "allow"}")
+    fun forceStop(pkg: String): Pair<Boolean, String> = runCommand("am force-stop $pkg")
+
+    fun suspendApp(pkg: String, suspend: Boolean): Pair<Boolean, String> {
+        val flag = if (suspend) "" else "--unsuspend "
+        return runCommand("pm suspend $flag$pkg")
+    }
+
+    fun disableApp(pkg: String, disable: Boolean): Pair<Boolean, String> {
+        val action = if (disable) "disable-user --user 0" else "enable"
+        return runCommand("pm $action $pkg")
+    }
+
+    fun lockBackground(pkg: String, lock: Boolean): Pair<Boolean, String> {
+        val mode = if (lock) "ignore" else "allow"
+        return runCommand("cmd appops set $pkg RUN_IN_BACKGROUND $mode")
+    }
 }

@@ -11,7 +11,16 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -24,8 +33,29 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -50,7 +80,11 @@ data class AppProcessItem(
 
 class MainActivity : ComponentActivity() {
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
-        val msg = if (grantResult == PackageManager.PERMISSION_GRANTED) "Shizuku Diizinkan" else "Izin Shizuku Ditolak"
+        val msg = if (grantResult == PackageManager.PERMISSION_GRANTED) {
+            "Shizuku Diizinkan"
+        } else {
+            "Izin Shizuku Ditolak"
+        }
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
@@ -82,7 +116,9 @@ fun KillManagerApp() {
     var showSystemApps by remember { mutableStateOf(false) }
     var appList by remember { mutableStateOf<List<AppProcessItem>>(emptyList()) }
     var selectedAppForSheet by remember { mutableStateOf<AppProcessItem?>(null) }
-    var whitelist by remember { mutableStateOf(setOf("com.krdrx.killmanager", "moe.shizuku.privileged.api")) }
+    var whitelist by remember {
+        mutableStateOf(setOf("com.krdrx.killmanager", "moe.shizuku.privileged.api"))
+    }
 
     fun loadApps() {
         scope.launch {
@@ -107,13 +143,18 @@ fun KillManagerApp() {
         }
     }
 
-    LaunchedEffect(showSystemApps) { loadApps() }
+    LaunchedEffect(showSystemApps) {
+        loadApps()
+    }
 
     val filteredApps = remember(appList, searchQuery) {
-        if (searchQuery.isBlank()) appList
-        else appList.filter {
-            it.name.contains(searchQuery, ignoreCase = true) ||
-            it.packageName.contains(searchQuery, ignoreCase = true)
+        if (searchQuery.isBlank()) {
+            appList
+        } else {
+            appList.filter {
+                it.name.contains(searchQuery, ignoreCase = true) ||
+                    it.packageName.contains(searchQuery, ignoreCase = true)
+            }
         }
     }
 
@@ -155,12 +196,18 @@ fun KillManagerApp() {
                                 onClick = {
                                     showMenu = false
                                     ShellExecutor.requestShizukuPermission()
-                                    val status = if (ShellExecutor.isShizukuReady()) "Shizuku Aktif" else "Shizuku Belum Siap"
+                                    val status = if (ShellExecutor.isShizukuReady()) {
+                                        "Shizuku Aktif"
+                                    } else {
+                                        "Shizuku Belum Siap"
+                                    }
                                     Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text(if (showSystemApps) "Sembunyikan App Sistem" else "Tampilkan App Sistem") },
+                                text = {
+                                    Text(if (showSystemApps) "Sembunyikan App Sistem" else "Tampilkan App Sistem")
+                                },
                                 onClick = {
                                     showMenu = false
                                     showSystemApps = !showSystemApps
@@ -206,11 +253,21 @@ fun KillManagerApp() {
                             .padding(horizontal = 20.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val bmp = remember(app.packageName) { app.icon.toBitmap(96, 96).asImageBitmap() }
-                        Image(bitmap = bmp, contentDescription = app.name, modifier = Modifier.size(40.dp))
+                        val bmp = remember(app.packageName) {
+                            app.icon.toBitmap(96, 96).asImageBitmap()
+                        }
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = app.name,
+                            modifier = Modifier.size(40.dp)
+                        )
                         Spacer(Modifier.width(16.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(app.name, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.bodyLarge)
+                            Text(
+                                text = app.name,
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyLarge
+                            )
                             Text(
                                 text = if (app.isSuspended) "Status: Frozen (Suspended)" else app.packageName,
                                 style = MaterialTheme.typography.bodySmall,
@@ -222,7 +279,11 @@ fun KillManagerApp() {
                                 scope.launch(Dispatchers.IO) {
                                     val (ok, msg) = ShellExecutor.forceStop(app.packageName)
                                     withContext(Dispatchers.Main) {
-                                        Toast.makeText(context, if (ok) "Killed: ${app.name}" else msg, Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(
+                                            context,
+                                            if (ok) "Killed: ${app.name}" else msg,
+                                            Toast.LENGTH_SHORT
+                                        ).show()
                                     }
                                 }
                             }) {
@@ -233,26 +294,42 @@ fun KillManagerApp() {
                 }
             }
         } else {
-            ResourcesScreen(modifier = Modifier.padding(innerPadding), totalApps = appList.size)
+            ResourcesScreen(
+                modifier = Modifier.padding(innerPadding),
+                totalApps = appList.size
+            )
         }
 
         selectedAppForSheet?.let { target ->
             ModalBottomSheet(onDismissRequest = { selectedAppForSheet = null }) {
                 Column(modifier = Modifier.padding(20.dp)) {
-                    Text(target.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Text(target.packageName, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        text = target.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = target.packageName,
+                        style = MaterialTheme.typography.bodySmall
+                    )
                     Spacer(Modifier.height(16.dp))
                     ActionOptionRow(
                         icon = Icons.Default.Close,
                         title = "Force Stop (Kill Proses)",
                         onClick = {
-                            scope.launch(Dispatchers.IO) { ShellExecutor.forceStop(target.packageName) }
+                            scope.launch(Dispatchers.IO) {
+                                ShellExecutor.forceStop(target.packageName)
+                            }
                             selectedAppForSheet = null
                         }
                     )
                     ActionOptionRow(
                         icon = Icons.Default.Refresh,
-                        title = if (target.isSuspended) "Unfreeze (Cairkan App)" else "Freeze (Suspend App ala Hail)",
+                        title = if (target.isSuspended) {
+                            "Unfreeze (Cairkan App)"
+                        } else {
+                            "Freeze (Suspend App ala Hail)"
+                        },
                         onClick = {
                             scope.launch(Dispatchers.IO) {
                                 ShellExecutor.suspendApp(target.packageName, !target.isSuspended)
@@ -274,9 +351,17 @@ fun KillManagerApp() {
                     )
                     ActionOptionRow(
                         icon = Icons.Default.Star,
-                        title = if (whitelist.contains(target.packageName)) "Hapus dari Whitelist" else "Lindungi (Whitelist ala KillMyApps)",
+                        title = if (whitelist.contains(target.packageName)) {
+                            "Hapus dari Whitelist"
+                        } else {
+                            "Lindungi (Whitelist ala KillMyApps)"
+                        },
                         onClick = {
-                            whitelist = if (whitelist.contains(target.packageName)) whitelist - target.packageName else whitelist + target.packageName
+                            whitelist = if (whitelist.contains(target.packageName)) {
+                                whitelist - target.packageName
+                            } else {
+                                whitelist + target.packageName
+                            }
                             selectedAppForSheet = null
                         }
                     )
@@ -306,14 +391,26 @@ fun ActionOptionRow(icon: ImageVector, title: String, onClick: () -> Unit) {
 fun ResourcesScreen(modifier: Modifier = Modifier, totalApps: Int) {
     val runtime = Runtime.getRuntime()
     val usedMemMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
-    Column(modifier = modifier.fillMaxSize().padding(20.dp)) {
-        Text("Ringkasan Sistem", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(20.dp)
+    ) {
+        Text(
+            text = "Ringkasan Sistem",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
         Spacer(Modifier.height(12.dp))
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("Aplikasi Terpantau: $totalApps")
                 Text("Alokasi Heap Aplikasi: $usedMemMb MB")
-                Text("Status Shizuku: ${if (ShellExecutor.isShizukuReady()) "Terhubung (Siap Eksekusi)" else "Belum Terhubung"}")
+                Text(
+                    text = "Status Shizuku: ${
+                        if (ShellExecutor.isShizukuReady()) "Terhubung (Siap Eksekusi)" else "Belum Terhubung"
+                    }"
+                )
             }
         }
     }
