@@ -1,5 +1,6 @@
 package com.krdrx.killmanager
 
+import android.app.Activity
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
@@ -12,6 +13,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -36,6 +39,7 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -46,13 +50,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -63,16 +73,57 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
+import androidx.core.view.WindowCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import rikka.shizuku.Shizuku
+
+private val ToscaLightColors = lightColorScheme(
+    primary = Color(0xFF00796B),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFB2DFDB),
+    onPrimaryContainer = Color(0xFF00251A),
+    secondary = Color(0xFF00897B),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFCCE8E4),
+    onSecondaryContainer = Color(0xFF05201D),
+    tertiary = Color(0xFF00695C),
+    background = Color(0xFFF6FAFA),
+    onBackground = Color(0xFF101C1B),
+    surface = Color(0xFFF6FAFA),
+    onSurface = Color(0xFF101C1B),
+    surfaceVariant = Color(0xFFE0ECEA),
+    onSurfaceVariant = Color(0xFF3A4947),
+    outline = Color(0xFF6A7977)
+)
+
+private val ToscaDarkColors = darkColorScheme(
+    primary = Color(0xFF4DB6AC),
+    onPrimary = Color(0xFF003731),
+    primaryContainer = Color(0xFF005048),
+    onPrimaryContainer = Color(0xFFB2DFDB),
+    secondary = Color(0xFF80CBC4),
+    onSecondary = Color(0xFF003732),
+    secondaryContainer = Color(0xFF1E3533),
+    onSecondaryContainer = Color(0xFFCCE8E4),
+    tertiary = Color(0xFF80CBC4),
+    background = Color(0xFF0E1514),
+    onBackground = Color(0xFFE2ECEA),
+    surface = Color(0xFF0E1514),
+    onSurface = Color(0xFFE2ECEA),
+    surfaceVariant = Color(0xFF1E2B2A),
+    onSurfaceVariant = Color(0xFFB8C8C5),
+    outline = Color(0xFF839390)
+)
 
 data class AppProcessItem(
     val name: String,
@@ -99,8 +150,38 @@ class MainActivity : ComponentActivity() {
         Shizuku.addRequestPermissionResultListener(permissionListener)
         ShellExecutor.requestShizukuPermission()
         setContent {
-            MaterialTheme {
-                KillManagerApp()
+            val context = LocalContext.current
+            val prefs = remember { context.getSharedPreferences("killmanager_prefs", Context.MODE_PRIVATE) }
+            // 0 = Ikuti Sistem, 1 = Light, 2 = Dark
+            var themeMode by remember { mutableIntStateOf(prefs.getInt("theme_mode", 0)) }
+            val systemDark = isSystemInDarkTheme()
+            val useDarkTheme = when (themeMode) {
+                1 -> false
+                2 -> true
+                else -> systemDark
+            }
+            val colorScheme = if (useDarkTheme) ToscaDarkColors else ToscaLightColors
+
+            val view = LocalView.current
+            if (!view.isInEditMode) {
+                SideEffect {
+                    val window = (view.context as Activity).window
+                    window.statusBarColor = colorScheme.background.toArgb()
+                    window.navigationBarColor = colorScheme.surfaceVariant.toArgb()
+                    val insetsController = WindowCompat.getInsetsController(window, view)
+                    insetsController.isAppearanceLightStatusBars = !useDarkTheme
+                    insetsController.isAppearanceLightNavigationBars = !useDarkTheme
+                }
+            }
+
+            MaterialTheme(colorScheme = colorScheme) {
+                KillManagerApp(
+                    themeMode = themeMode,
+                    onThemeModeChange = { newMode ->
+                        themeMode = newMode
+                        prefs.edit().putInt("theme_mode", newMode).apply()
+                    }
+                )
             }
         }
     }
@@ -113,7 +194,10 @@ class MainActivity : ComponentActivity() {
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
-fun KillManagerApp() {
+fun KillManagerApp(
+    themeMode: Int,
+    onThemeModeChange: (Int) -> Unit
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("killmanager_prefs", Context.MODE_PRIVATE) }
@@ -121,7 +205,7 @@ fun KillManagerApp() {
         setOf("com.krdrx.killmanager", "moe.shizuku.privileged.api", "com.google.android.gms")
     }
 
-    var selectedTab by remember { mutableIntStateOf(1) }
+    var selectedTab by remember { mutableIntStateOf(1) } // 0: Resources, 1: Processes, 2: Settings
     var searchQuery by remember { mutableStateOf("") }
     var showMenu by remember { mutableStateOf(false) }
     var showSystemApps by remember { mutableStateOf(false) }
@@ -193,44 +277,49 @@ fun KillManagerApp() {
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            Surface(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant
+                    .statusBarsPadding()
+                    .padding(top = 10.dp)
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Default.Search, contentDescription = "Search")
-                    Spacer(Modifier.width(12.dp))
-                    TextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("Search") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                        colors = TextFieldDefaults.colors(
-                            focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                            focusedIndicatorColor = Color.Transparent,
-                            unfocusedIndicatorColor = Color.Transparent
-                        )
+                    Text(
+                        text = "KRDRX-Kill Manager",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f)
                     )
                     IconButton(onClick = { loadApps() }) {
-                        Icon(Icons.Default.Refresh, contentDescription = "Refresh")
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Refresh",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
                     }
                     Box {
                         IconButton(onClick = { showMenu = true }) {
-                            Icon(Icons.Default.MoreVert, contentDescription = "Menu")
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "Menu",
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
                         }
                         DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
                             DropdownMenuItem(
                                 text = {
-                                    Text(if (onlyRunning) "Tampilkan Semua Terinstal" else "Hanya Proses Aktif + Frozen")
+                                    Text(
+                                        text = if (onlyRunning) "Tampilkan Semua Terinstal" else "Hanya Proses Aktif + Frozen",
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
                                 },
                                 onClick = {
                                     showMenu = false
@@ -239,7 +328,10 @@ fun KillManagerApp() {
                             )
                             DropdownMenuItem(
                                 text = {
-                                    Text(if (showSystemApps) "Sembunyikan App Sistem" else "Tampilkan App Sistem")
+                                    Text(
+                                        text = if (showSystemApps) "Sembunyikan App Sistem" else "Tampilkan App Sistem",
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
                                 },
                                 onClick = {
                                     showMenu = false
@@ -247,7 +339,12 @@ fun KillManagerApp() {
                                 }
                             )
                             DropdownMenuItem(
-                                text = { Text("Cek / Minta Izin Shizuku") },
+                                text = {
+                                    Text(
+                                        text = "Cek / Minta Izin Shizuku",
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
                                 onClick = {
                                     showMenu = false
                                     ShellExecutor.requestShizukuPermission()
@@ -259,6 +356,58 @@ fun KillManagerApp() {
                                     Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
                                 }
                             )
+                        }
+                    }
+                }
+
+                if (selectedTab == 1) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            TextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = {
+                                    Text(
+                                        text = "Search",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                                colors = TextFieldDefaults.colors(
+                                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    cursorColor = MaterialTheme.colorScheme.primary,
+                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    focusedIndicatorColor = Color.Transparent,
+                                    unfocusedIndicatorColor = Color.Transparent
+                                )
+                            )
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Clear Search",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -287,30 +436,56 @@ fun KillManagerApp() {
                             }
                         }
                     },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
                     icon = { Icon(Icons.Default.Clear, contentDescription = "Kill All") },
-                    text = { Text("Kill All (${killableTargets.size})") }
+                    text = { Text("Kill All (${killableTargets.size})", fontWeight = FontWeight.SemiBold) }
                 )
             }
         },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            ) {
+                val navColors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { selectedTab = 0 },
-                    icon = { Icon(Icons.Default.Settings, contentDescription = "Resources") },
+                    colors = navColors,
+                    icon = { Icon(Icons.Default.Refresh, contentDescription = "Resources") },
                     label = { Text("Resources") }
                 )
                 NavigationBarItem(
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
+                    colors = navColors,
                     icon = { Icon(Icons.Default.PlayArrow, contentDescription = "Processes") },
                     label = { Text("Processes") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    colors = navColors,
+                    icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
+                    label = { Text("Settings") }
                 )
             }
         }
     ) { innerPadding ->
-        if (selectedTab == 1) {
-            LazyColumn(
+        when (selectedTab) {
+            0 -> ResourcesScreen(
+                modifier = Modifier.padding(innerPadding),
+                totalApps = appList.size,
+                whitelistCount = whitelist.size
+            )
+            1 -> LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(innerPadding)
@@ -345,7 +520,8 @@ fun KillManagerApp() {
                             Text(
                                 text = app.name,
                                 fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.bodyLarge
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onBackground
                             )
                             val subText = when {
                                 app.isSuspended -> "Frozen (Ketuk untuk Unfreeze)"
@@ -359,7 +535,7 @@ fun KillManagerApp() {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = when {
                                     app.isSuspended -> MaterialTheme.colorScheme.primary
-                                    isWhitelisted -> MaterialTheme.colorScheme.tertiary
+                                    isWhitelisted -> MaterialTheme.colorScheme.secondary
                                     else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 }
                             )
@@ -379,31 +555,40 @@ fun KillManagerApp() {
                                     }
                                 }
                             }) {
-                                Icon(Icons.Default.Close, contentDescription = "Force Stop")
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Force Stop",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
                         }
                     }
                 }
             }
-        } else {
-            ResourcesScreen(
+            2 -> SettingsScreen(
                 modifier = Modifier.padding(innerPadding),
-                totalApps = appList.size,
-                whitelistCount = whitelist.size
+                themeMode = themeMode,
+                onThemeModeChange = onThemeModeChange
             )
         }
 
         selectedAppForSheet?.let { target ->
-            ModalBottomSheet(onDismissRequest = { selectedAppForSheet = null }) {
+            ModalBottomSheet(
+                onDismissRequest = { selectedAppForSheet = null },
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface
+            ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text(
                         text = target.name,
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
                         text = target.packageName,
-                        style = MaterialTheme.typography.bodySmall
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(16.dp))
                     ActionOptionRow(
@@ -503,9 +688,17 @@ fun ActionOptionRow(icon: ImageVector, title: String, onClick: () -> Unit) {
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(icon, contentDescription = null)
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary
+        )
         Spacer(Modifier.width(16.dp))
-        Text(title, style = MaterialTheme.typography.bodyLarge)
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
     }
 }
 
@@ -521,19 +714,100 @@ fun ResourcesScreen(modifier: Modifier = Modifier, totalApps: Int, whitelistCoun
         Text(
             text = "Ringkasan Sistem",
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground
         )
         Spacer(Modifier.height(12.dp))
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        ) {
             Column(modifier = Modifier.padding(16.dp)) {
-                Text("Aplikasi Aktif / Frozen: $totalApps")
-                Text("Aplikasi Dilindungi (Whitelist): $whitelistCount")
-                Text("Alokasi Heap Aplikasi: $usedMemMb MB")
+                Text(
+                    text = "Aplikasi Aktif / Frozen: $totalApps",
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Aplikasi Dilindungi (Whitelist): $whitelistCount",
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Alokasi Heap Aplikasi: $usedMemMb MB",
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(6.dp))
                 Text(
                     text = "Status Shizuku: ${
                         if (ShellExecutor.isShizukuReady()) "Terhubung (Siap Eksekusi)" else "Belum Terhubung"
-                    }"
+                    }",
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
                 )
+            }
+        }
+    }
+}
+
+@Composable
+fun SettingsScreen(
+    modifier: Modifier = Modifier,
+    themeMode: Int,
+    onThemeModeChange: (Int) -> Unit
+) {
+    val options = listOf(
+        0 to "Ikuti Tema Sistem",
+        1 to "Light Mode (Terang - Aksen Tosca)",
+        2 to "Dark Mode (Gelap - Aksen Tosca)"
+    )
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(20.dp)
+    ) {
+        Text(
+            text = "Tampilan & Tema",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Spacer(Modifier.height(12.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        ) {
+            Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                options.forEach { (modeValue, label) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onThemeModeChange(modeValue) }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = themeMode == modeValue,
+                            onClick = { onThemeModeChange(modeValue) },
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = MaterialTheme.colorScheme.primary,
+                                unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
             }
         }
     }

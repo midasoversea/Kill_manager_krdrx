@@ -1,0 +1,894 @@
+import os
+
+files = {
+    "app/src/main/res/values/ic_launcher_background.xml": """<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_background">#004D40</color>
+</resources>
+""",
+    "app/src/main/res/drawable/ic_launcher_foreground.xml": """<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#26A69A"
+        android:pathData="M54,22 L78,32 L78,52 C78,68 67.5,81.5 54,86 C40.5,81.5 30,68 30,52 L30,32 Z" />
+    <path
+        android:fillColor="#E0F2F1"
+        android:pathData="M45,44 L48.5,40.5 L54,46 L59.5,40.5 L63,44 L57.5,49.5 L63,55 L59.5,58.5 L54,53 L48.5,58.5 L45,55 L50.5,49.5 Z" />
+</vector>
+""",
+    "app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml": """<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>
+""",
+    "app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml": """<?xml version="1.0" encoding="utf-8"?>
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@drawable/ic_launcher_foreground" />
+</adaptive-icon>
+""",
+    "app/src/main/AndroidManifest.xml": """<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
+    <uses-permission android:name="android.permission.KILL_BACKGROUND_PROCESSES" />
+
+    <application
+        android:allowBackup="true"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="KRDRX-Kill Manager"
+        android:supportsRtl="true"
+        android:theme="@android:style/Theme.Material.NoActionBar">
+
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+    </application>
+</manifest>
+""",
+    "app/src/main/java/com/krdrx/killmanager/MainActivity.kt": """package com.krdrx.killmanager
+
+import android.app.Activity
+import android.content.Context
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+import android.graphics.drawable.Drawable
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextField
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
+import androidx.core.view.WindowCompat
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import rikka.shizuku.Shizuku
+
+private val ToscaLightColors = lightColorScheme(
+    primary = Color(0xFF00796B),
+    onPrimary = Color(0xFFFFFFFF),
+    primaryContainer = Color(0xFFB2DFDB),
+    onPrimaryContainer = Color(0xFF00251A),
+    secondary = Color(0xFF00897B),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFCCE8E4),
+    onSecondaryContainer = Color(0xFF05201D),
+    tertiary = Color(0xFF00695C),
+    background = Color(0xFFF6FAFA),
+    onBackground = Color(0xFF101C1B),
+    surface = Color(0xFFF6FAFA),
+    onSurface = Color(0xFF101C1B),
+    surfaceVariant = Color(0xFFE0ECEA),
+    onSurfaceVariant = Color(0xFF3A4947),
+    outline = Color(0xFF6A7977)
+)
+
+private val ToscaDarkColors = darkColorScheme(
+    primary = Color(0xFF4DB6AC),
+    onPrimary = Color(0xFF003731),
+    primaryContainer = Color(0xFF005048),
+    onPrimaryContainer = Color(0xFFB2DFDB),
+    secondary = Color(0xFF80CBC4),
+    onSecondary = Color(0xFF003732),
+    secondaryContainer = Color(0xFF1E3533),
+    onSecondaryContainer = Color(0xFFCCE8E4),
+    tertiary = Color(0xFF80CBC4),
+    background = Color(0xFF0E1514),
+    onBackground = Color(0xFFE2ECEA),
+    surface = Color(0xFF0E1514),
+    onSurface = Color(0xFFE2ECEA),
+    surfaceVariant = Color(0xFF1E2B2A),
+    onSurfaceVariant = Color(0xFFB8C8C5),
+    outline = Color(0xFF839390)
+)
+
+data class AppProcessItem(
+    val name: String,
+    val packageName: String,
+    val icon: Drawable,
+    val isSystem: Boolean,
+    val isSuspended: Boolean,
+    val ramMb: Int,
+    val isRunning: Boolean
+)
+
+class MainActivity : ComponentActivity() {
+    private val permissionListener = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
+        val msg = if (grantResult == PackageManager.PERMISSION_GRANTED) {
+            "Shizuku Diizinkan"
+        } else {
+            "Izin Shizuku Ditolak"
+        }
+        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        Shizuku.addRequestPermissionResultListener(permissionListener)
+        ShellExecutor.requestShizukuPermission()
+        setContent {
+            val context = LocalContext.current
+            val prefs = remember { context.getSharedPreferences("killmanager_prefs", Context.MODE_PRIVATE) }
+            // 0 = Ikuti Sistem, 1 = Light, 2 = Dark
+            var themeMode by remember { mutableIntStateOf(prefs.getInt("theme_mode", 0)) }
+            val systemDark = isSystemInDarkTheme()
+            val useDarkTheme = when (themeMode) {
+                1 -> false
+                2 -> true
+                else -> systemDark
+            }
+            val colorScheme = if (useDarkTheme) ToscaDarkColors else ToscaLightColors
+
+            val view = LocalView.current
+            if (!view.isInEditMode) {
+                SideEffect {
+                    val window = (view.context as Activity).window
+                    window.statusBarColor = colorScheme.background.toArgb()
+                    window.navigationBarColor = colorScheme.surfaceVariant.toArgb()
+                    val insetsController = WindowCompat.getInsetsController(window, view)
+                    insetsController.isAppearanceLightStatusBars = !useDarkTheme
+                    insetsController.isAppearanceLightNavigationBars = !useDarkTheme
+                }
+            }
+
+            MaterialTheme(colorScheme = colorScheme) {
+                KillManagerApp(
+                    themeMode = themeMode,
+                    onThemeModeChange = { newMode ->
+                        themeMode = newMode
+                        prefs.edit().putInt("theme_mode", newMode).apply()
+                    }
+                )
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        Shizuku.removeRequestPermissionResultListener(permissionListener)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+fun KillManagerApp(
+    themeMode: Int,
+    onThemeModeChange: (Int) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = remember { context.getSharedPreferences("killmanager_prefs", Context.MODE_PRIVATE) }
+    val defaultWhitelist = remember {
+        setOf("com.krdrx.killmanager", "moe.shizuku.privileged.api", "com.google.android.gms")
+    }
+
+    var selectedTab by remember { mutableIntStateOf(1) } // 0: Resources, 1: Processes, 2: Settings
+    var searchQuery by remember { mutableStateOf("") }
+    var showMenu by remember { mutableStateOf(false) }
+    var showSystemApps by remember { mutableStateOf(false) }
+    var onlyRunning by remember { mutableStateOf(true) }
+    var isKillingAll by remember { mutableStateOf(false) }
+    var appList by remember { mutableStateOf<List<AppProcessItem>>(emptyList()) }
+    var selectedAppForSheet by remember { mutableStateOf<AppProcessItem?>(null) }
+    var whitelist by remember {
+        val saved = prefs.getStringSet("whitelist_pkgs", null)
+        mutableStateOf(saved ?: defaultWhitelist)
+    }
+
+    fun updateWhitelist(newSet: Set<String>) {
+        whitelist = newSet
+        prefs.edit().putStringSet("whitelist_pkgs", newSet).apply()
+    }
+
+    fun loadApps() {
+        scope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                val pm = context.packageManager
+                val runningMap = ShellExecutor.getRunningPackageMemoryMap()
+                pm.getInstalledApplications(PackageManager.GET_META_DATA)
+                    .mapNotNull { info ->
+                        val isSys = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                        if (!showSystemApps && isSys) return@mapNotNull null
+                        val freshInfo = try {
+                            pm.getApplicationInfo(info.packageName, 0)
+                        } catch (_: Exception) {
+                            info
+                        }
+                        val isSusp = (freshInfo.flags and ApplicationInfo.FLAG_SUSPENDED) != 0
+                        val ram = runningMap[info.packageName] ?: 0
+                        val running = runningMap.containsKey(info.packageName)
+                        if (onlyRunning && runningMap.isNotEmpty() && !running && !isSusp) return@mapNotNull null
+                        AppProcessItem(
+                            name = freshInfo.loadLabel(pm).toString(),
+                            packageName = freshInfo.packageName,
+                            icon = freshInfo.loadIcon(pm),
+                            isSystem = isSys,
+                            isSuspended = isSusp,
+                            ramMb = ram,
+                            isRunning = running
+                        )
+                    }
+                    .sortedWith(compareByDescending<AppProcessItem> { it.isSuspended }.thenByDescending { it.ramMb })
+            }
+            appList = loaded
+        }
+    }
+
+    LaunchedEffect(showSystemApps, onlyRunning) {
+        loadApps()
+    }
+
+    val filteredApps = remember(appList, searchQuery) {
+        if (searchQuery.isBlank()) {
+            appList
+        } else {
+            appList.filter {
+                it.name.contains(searchQuery, ignoreCase = true) ||
+                    it.packageName.contains(searchQuery, ignoreCase = true)
+            }
+        }
+    }
+
+    val killableTargets = remember(appList, whitelist) {
+        appList.filter { !it.isSystem && !whitelist.contains(it.packageName) && it.isRunning && !it.isSuspended }
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(top = 10.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "KRDRX-Kill Manager",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.weight(1f)
+                    )
+                    IconButton(onClick = { loadApps() }) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Refresh",
+                            tint = MaterialTheme.colorScheme.onBackground
+                        )
+                    }
+                    Box {
+                        IconButton(onClick = { showMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Default.MoreVert,
+                                contentDescription = "Menu",
+                                tint = MaterialTheme.colorScheme.onBackground
+                            )
+                        }
+                        DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (onlyRunning) "Tampilkan Semua Terinstal" else "Hanya Proses Aktif + Frozen",
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    onlyRunning = !onlyRunning
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = if (showSystemApps) "Sembunyikan App Sistem" else "Tampilkan App Sistem",
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    showSystemApps = !showSystemApps
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Cek / Minta Izin Shizuku",
+                                        color = MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                onClick = {
+                                    showMenu = false
+                                    ShellExecutor.requestShizukuPermission()
+                                    val status = if (ShellExecutor.isShizukuReady()) {
+                                        "Shizuku Aktif"
+                                    } else {
+                                        "Shizuku Belum Siap"
+                                    }
+                                    Toast.makeText(context, status, Toast.LENGTH_SHORT).show()
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if (selectedTab == 1) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 6.dp),
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.surfaceVariant
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            TextField(
+                                value = searchQuery,
+                                onValueChange = { searchQuery = it },
+                                placeholder = {
+                                    Text(
+                                        text = "Search",
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                singleLine = true,
+                                modifier = Modifier.weight(1f),
+                                colors = TextFieldDefaults.colors(
+                                    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+                                    cursorColor = MaterialTheme.colorScheme.primary,
+                                    focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    focusedIndicatorColor = Color.Transparent,
+                                    unfocusedIndicatorColor = Color.Transparent
+                                )
+                            )
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(onClick = { searchQuery = "" }) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "Clear Search",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        floatingActionButton = {
+            if (selectedTab == 1 && killableTargets.isNotEmpty() && !isKillingAll) {
+                ExtendedFloatingActionButton(
+                    onClick = {
+                        isKillingAll = true
+                        scope.launch(Dispatchers.IO) {
+                            var killedCount = 0
+                            killableTargets.forEach { target ->
+                                val (ok, _) = ShellExecutor.forceStop(target.packageName)
+                                if (ok) killedCount++
+                            }
+                            delay(350)
+                            withContext(Dispatchers.Main) {
+                                isKillingAll = false
+                                Toast.makeText(
+                                    context,
+                                    "Kill All selesai: $killedCount aplikasi dimatikan",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                                loadApps()
+                            }
+                        }
+                    },
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    icon = { Icon(Icons.Default.Clear, contentDescription = "Kill All") },
+                    text = { Text("Kill All (${killableTargets.size})", fontWeight = FontWeight.SemiBold) }
+                )
+            }
+        },
+        bottomBar = {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            ) {
+                val navColors = NavigationBarItemDefaults.colors(
+                    selectedIconColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                    indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
+                    unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    colors = navColors,
+                    icon = { Icon(Icons.Default.Refresh, contentDescription = "Resources") },
+                    label = { Text("Resources") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    colors = navColors,
+                    icon = { Icon(Icons.Default.PlayArrow, contentDescription = "Processes") },
+                    label = { Text("Processes") }
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    colors = navColors,
+                    icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
+                    label = { Text("Settings") }
+                )
+            }
+        }
+    ) { innerPadding ->
+        when (selectedTab) {
+            0 -> ResourcesScreen(
+                modifier = Modifier.padding(innerPadding),
+                totalApps = appList.size,
+                whitelistCount = whitelist.size
+            )
+            1 -> LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                items(filteredApps, key = { it.packageName }) { app ->
+                    val isWhitelisted = whitelist.contains(app.packageName)
+                    val isProtected = app.isSystem || isWhitelisted
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .combinedClickable(
+                                onClick = {
+                                    if (app.isSuspended) {
+                                        selectedAppForSheet = app
+                                    }
+                                },
+                                onLongClick = { selectedAppForSheet = app }
+                            )
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val bmp = remember(app.packageName, app.isSuspended) {
+                            app.icon.toBitmap(96, 96).asImageBitmap()
+                        }
+                        Image(
+                            bitmap = bmp,
+                            contentDescription = app.name,
+                            modifier = Modifier.size(40.dp)
+                        )
+                        Spacer(Modifier.width(16.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = app.name,
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onBackground
+                            )
+                            val subText = when {
+                                app.isSuspended -> "Frozen (Ketuk untuk Unfreeze)"
+                                isWhitelisted && app.isRunning -> "RAM: ${app.ramMb} MB • Whitelisted"
+                                app.isRunning -> "RAM: ${app.ramMb} MB"
+                                isWhitelisted -> "Whitelisted"
+                                else -> "Tidak aktif"
+                            }
+                            Text(
+                                text = subText,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = when {
+                                    app.isSuspended -> MaterialTheme.colorScheme.primary
+                                    isWhitelisted -> MaterialTheme.colorScheme.secondary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
+                                }
+                            )
+                        }
+                        if (!isProtected && app.isRunning && !app.isSuspended) {
+                            IconButton(onClick = {
+                                scope.launch(Dispatchers.IO) {
+                                    val (ok, msg) = ShellExecutor.forceStop(app.packageName)
+                                    delay(250)
+                                    withContext(Dispatchers.Main) {
+                                        Toast.makeText(
+                                            context,
+                                            if (ok) "Killed: ${app.name}" else "Gagal: $msg",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                        if (ok) loadApps()
+                                    }
+                                }
+                            }) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Force Stop",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            2 -> SettingsScreen(
+                modifier = Modifier.padding(innerPadding),
+                themeMode = themeMode,
+                onThemeModeChange = onThemeModeChange
+            )
+        }
+
+        selectedAppForSheet?.let { target ->
+            ModalBottomSheet(
+                onDismissRequest = { selectedAppForSheet = null },
+                containerColor = MaterialTheme.colorScheme.surface,
+                contentColor = MaterialTheme.colorScheme.onSurface
+            ) {
+                Column(modifier = Modifier.padding(20.dp)) {
+                    Text(
+                        text = target.name,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = target.packageName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    ActionOptionRow(
+                        icon = Icons.Default.Close,
+                        title = "Force Stop (Kill Proses)",
+                        onClick = {
+                            scope.launch(Dispatchers.IO) {
+                                val (ok, msg) = ShellExecutor.forceStop(target.packageName)
+                                delay(250)
+                                withContext(Dispatchers.Main) {
+                                    Toast.makeText(
+                                        context,
+                                        if (ok) "Killed: ${target.name}" else "Gagal: $msg",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    loadApps()
+                                }
+                            }
+                            selectedAppForSheet = null
+                        }
+                    )
+                    ActionOptionRow(
+                        icon = Icons.Default.Refresh,
+                        title = if (target.isSuspended) {
+                            "Unfreeze (Cairkan App)"
+                        } else {
+                            "Freeze (Suspend App ala Hail)"
+                        },
+                        onClick = {
+                            val shouldSuspend = !target.isSuspended
+                            scope.launch(Dispatchers.IO) {
+                                val (ok, msg) = ShellExecutor.suspendApp(target.packageName, shouldSuspend)
+                                delay(300)
+                                withContext(Dispatchers.Main) {
+                                    val label = if (shouldSuspend) "Frozen" else "Unfrozen"
+                                    Toast.makeText(
+                                        context,
+                                        if (ok) "$label: ${target.name}" else "Gagal: $msg",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                    loadApps()
+                                }
+                            }
+                            selectedAppForSheet = null
+                        }
+                    )
+                    ActionOptionRow(
+                        icon = Icons.Default.Lock,
+                        title = "Lock Background (AppOps ala Appzuku)",
+                        onClick = {
+                            scope.launch(Dispatchers.IO) {
+                                ShellExecutor.forceStop(target.packageName)
+                                val (ok, msg) = ShellExecutor.lockBackground(target.packageName, true)
+                                delay(250)
+                                withContext(Dispatchers.Main) {
+                                    Toast.makeText(
+                                        context,
+                                        if (ok) "Background Locked: ${target.name}" else "Gagal: $msg",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                    loadApps()
+                                }
+                            }
+                            selectedAppForSheet = null
+                        }
+                    )
+                    ActionOptionRow(
+                        icon = Icons.Default.Star,
+                        title = if (whitelist.contains(target.packageName)) {
+                            "Hapus dari Whitelist"
+                        } else {
+                            "Lindungi (Whitelist ala KillMyApps)"
+                        },
+                        onClick = {
+                            val updated = if (whitelist.contains(target.packageName)) {
+                                whitelist - target.packageName
+                            } else {
+                                whitelist + target.packageName
+                            }
+                            updateWhitelist(updated)
+                            selectedAppForSheet = null
+                        }
+                    )
+                    Spacer(Modifier.height(16.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun ActionOptionRow(icon: ImageVector, title: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary
+        )
+        Spacer(Modifier.width(16.dp))
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
+fun ResourcesScreen(modifier: Modifier = Modifier, totalApps: Int, whitelistCount: Int) {
+    val runtime = Runtime.getRuntime()
+    val usedMemMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(20.dp)
+    ) {
+        Text(
+            text = "Ringkasan Sistem",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Spacer(Modifier.height(12.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "Aplikasi Aktif / Frozen: $totalApps",
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Aplikasi Dilindungi (Whitelist): $whitelistCount",
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Alokasi Heap Aplikasi: $usedMemMb MB",
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "Status Shizuku: ${
+                        if (ShellExecutor.isShizukuReady()) "Terhubung (Siap Eksekusi)" else "Belum Terhubung"
+                    }",
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun SettingsScreen(
+    modifier: Modifier = Modifier,
+    themeMode: Int,
+    onThemeModeChange: (Int) -> Unit
+) {
+    val options = listOf(
+        0 to "Ikuti Tema Sistem",
+        1 to "Light Mode (Terang - Aksen Tosca)",
+        2 to "Dark Mode (Gelap - Aksen Tosca)"
+    )
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(20.dp)
+    ) {
+        Text(
+            text = "Tampilan & Tema",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onBackground
+        )
+        Spacer(Modifier.height(12.dp))
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        ) {
+            Column(modifier = Modifier.padding(vertical = 8.dp)) {
+                options.forEach { (modeValue, label) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onThemeModeChange(modeValue) }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        RadioButton(
+                            selected = themeMode == modeValue,
+                            onClick = { onThemeModeChange(modeValue) },
+                            colors = RadioButtonDefaults.colors(
+                                selectedColor = MaterialTheme.colorScheme.primary,
+                                unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+"""
+}
+
+for path, content in files.items():
+    dir_name = os.path.dirname(path)
+    if dir_name:
+        os.makedirs(dir_name, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(content.lstrip("\n"))
+
+print("Pembaruan header, ikon vektor, dan tema hijau tosca berhasil diterapkan.")
