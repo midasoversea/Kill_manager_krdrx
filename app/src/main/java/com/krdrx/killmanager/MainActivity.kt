@@ -644,7 +644,9 @@ fun KillManagerApp(
                         onResetWhitelist = {
                             val defSet = setOf("com.krdrx.killmanager", "moe.shizuku.privileged.api")
                             whitelist = defSet
-                        }
+                        },
+                        whitelistPackages = whitelist,
+                        onImportWhitelist = { imported -> whitelist = imported }
                     )
         }
 
@@ -978,7 +980,9 @@ fun SettingsScreen(
     autoKillOnLock: Boolean = false,
     onAutoKillOnLockChange: (Boolean) -> Unit = {},
     whitelistCount: Int = 0,
-    onResetWhitelist: () -> Unit = {}
+    onResetWhitelist: () -> Unit = {},
+    whitelistPackages: Set<String> = emptySet(),
+    onImportWhitelist: (Set<String>) -> Unit = {}
 ) {
     Column(
         modifier = modifier
