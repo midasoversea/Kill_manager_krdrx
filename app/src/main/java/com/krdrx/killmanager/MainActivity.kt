@@ -8,6 +8,20 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.Build
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -636,7 +650,19 @@ fun KillManagerApp(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(Modifier.height(16.dp))
-                    ActionOptionRow(
+                                        ActionOptionRow(
+                        icon = Icons.Default.Info,
+                        title = "Buka App Info Sistem (Tanpa Shizuku)",
+                        onClick = {
+                            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                data = Uri.fromParts("package", target.packageName, null)
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            context.startActivity(intent)
+                            selectedAppForSheet = null
+                        }
+                    )
+ActionOptionRow(
                         icon = Icons.Default.Close,
                         title = "Force Stop (Kill Proses)",
                         onClick = {
@@ -748,170 +774,133 @@ fun ActionOptionRow(icon: ImageVector, title: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun ResourcesScreen(
-    modifier: Modifier = Modifier,
-    totalApps: Int,
-    whitelistCount: Int,
-    autoKillEnabled: Boolean
-) {
+fun ResourcesScreen(modifier: Modifier = Modifier, totalApps: Int) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val prefs = remember { context.getSharedPreferences("krdrx_prefs", Context.MODE_PRIVATE) }
+
+    var shizukuBinderAlive by remember { mutableStateOf(ShellExecutor.isShizukuBinderAlive()) }
+    var shizukuGranted by remember { mutableStateOf(ShellExecutor.isShizukuReady()) }
+    var rootReady by remember { mutableStateOf(ShellExecutor.hasRootAccess()) }
+
+    var lastTime by remember { mutableStateOf(prefs.getString("last_autokill_time", "Belum pernah berjalan") ?: "Belum pernah berjalan") }
+    var lastStatus by remember { mutableStateOf(prefs.getString("last_autokill_status", "-") ?: "-") }
+    var lastFreedMb by remember { mutableStateOf(prefs.getLong("last_autokill_freed_mb", 0L)) }
+    var totalFreedMb by remember { mutableStateOf(prefs.getLong("total_freed_ram_mb", 0L)) }
+
+    fun refreshAllStatus() {
+        shizukuBinderAlive = ShellExecutor.isShizukuBinderAlive()
+        if (shizukuBinderAlive && !ShellExecutor.isShizukuReady()) {
+            ShellExecutor.requestShizukuPermission()
+        }
+        shizukuGranted = ShellExecutor.isShizukuReady()
+        rootReady = ShellExecutor.hasRootAccess()
+        lastTime = prefs.getString("last_autokill_time", "Belum pernah berjalan") ?: "Belum pernah berjalan"
+        lastStatus = prefs.getString("last_autokill_status", "-") ?: "-"
+        lastFreedMb = prefs.getLong("last_autokill_freed_mb", 0L)
+        totalFreedMb = prefs.getLong("total_freed_ram_mb", 0L)
+    }
+
+    // Otomatis mendeteksi saat binder Shizuku terhubung atau saat pengguna kembali ke aplikasi
+    DisposableEffect(lifecycleOwner) {
+        val binderListener = Shizuku.OnBinderReceivedListener {
+            refreshAllStatus()
+        }
+        val permListener = Shizuku.OnRequestPermissionResultListener { _, _ ->
+            refreshAllStatus()
+        }
+        Shizuku.addBinderReceivedListenerSticky(binderListener)
+        Shizuku.addRequestPermissionResultListener(permListener)
+
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshAllStatus()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+
+        onDispose {
+            Shizuku.removeBinderReceivedListener(binderListener)
+            Shizuku.removeRequestPermissionResultListener(permListener)
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
     val runtime = Runtime.getRuntime()
     val usedMemMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024 * 1024)
+
     Column(
         modifier = modifier
             .fillMaxSize()
             .padding(20.dp)
     ) {
         Text(
-            text = "Ringkasan Sistem",
+            text = "Ringkasan Sistem & Akses",
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground
+            fontWeight = FontWeight.Bold
         )
         Spacer(Modifier.height(12.dp))
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        ) {
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text("Aplikasi Terpantau: $totalApps")
+                Text("Alokasi Heap Aplikasi: $usedMemMb MB")
+                Spacer(Modifier.height(6.dp))
+                val statusText = when {
+                    rootReady -> "Root Aktif (Otomatis Siap Eksekusi)"
+                    shizukuGranted -> "Shizuku Terhubung Otomatis (Siap Eksekusi)"
+                    shizukuBinderAlive -> "Shizuku Berjalan — Menunggu Izin..."
+                    else -> "Layanan Shizuku Belum Berjalan di Latar Belakang"
+                }
+                Text(
+                    text = "Status Eksekutor: $statusText",
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (rootReady || shizukuGranted) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
+                )
+                if (!rootReady && !shizukuGranted) {
+                    Spacer(Modifier.height(10.dp))
+                    Row {
+                        Button(onClick = {
+                            if (shizukuBinderAlive) {
+                                ShellExecutor.requestShizukuPermission()
+                            } else {
+                                val opened = ShellExecutor.openShizukuApp(context)
+                                if (!opened) {
+                                    Toast.makeText(context, "Aplikasi Shizuku tidak terinstal", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }) {
+                            Text(if (shizukuBinderAlive) "Izinkan Shizuku" else "Buka & Jalankan Shizuku")
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedButton(onClick = { refreshAllStatus() }) {
+                            Text("Segarkan")
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Text(
+            text = "Ringkasan RAM & Log Auto Kill",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(12.dp))
+        Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(
-                    text = "Aplikasi Aktif / Frozen: $totalApps",
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "Aplikasi Dilindungi (Whitelist): $whitelistCount",
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "Auto Kill on Screen Lock: ${if (autoKillEnabled) "Aktif" else "Nonaktif"}",
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "Alokasi Heap Aplikasi: $usedMemMb MB",
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = "Status Shizuku: ${
-                        if (ShellExecutor.isShizukuReady()) "Terhubung (Siap Eksekusi)" else "Belum Terhubung"
-                    }",
+                    text = "RAM Terbebaskan (Sesi Terakhir): $lastFreedMb MB",
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary
                 )
-            }
-        }
-    }
-}
-
-@Composable
-fun SettingsScreen(
-    modifier: Modifier = Modifier,
-    themeMode: Int,
-    onThemeModeChange: (Int) -> Unit,
-    autoKillOnLock: Boolean,
-    onAutoKillOnLockChange: (Boolean) -> Unit
-) {
-    val options = listOf(
-        0 to "Ikuti Tema Sistem",
-        1 to "Light Mode (Terang - Aksen Tosca)",
-        2 to "Dark Mode (Gelap - Aksen Tosca)"
-    )
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(20.dp)
-    ) {
-        Text(
-            text = "Otomatisasi Proses",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground
-        )
-        Spacer(Modifier.height(12.dp))
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onAutoKillOnLockChange(!autoKillOnLock) }
-                    .padding(16.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Auto Kill on Screen Lock",
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "Otomatis paksa berhenti aplikasi aktif di luar whitelist saat layar dikunci",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Switch(
-                    checked = autoKillOnLock,
-                    onCheckedChange = onAutoKillOnLockChange,
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                        checkedTrackColor = MaterialTheme.colorScheme.primary
-                    )
-                )
-            }
-        }
-
-        Spacer(Modifier.height(24.dp))
-        Text(
-            text = "Tampilan & Tema",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onBackground
-        )
-        Spacer(Modifier.height(12.dp))
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        ) {
-            Column(modifier = Modifier.padding(vertical = 8.dp)) {
-                options.forEach { (modeValue, label) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onThemeModeChange(modeValue) }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        RadioButton(
-                            selected = themeMode == modeValue,
-                            onClick = { onThemeModeChange(modeValue) },
-                            colors = RadioButtonDefaults.colors(
-                                selectedColor = MaterialTheme.colorScheme.primary,
-                                unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            text = label,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurface
-                        )
-                    }
+                Text("Total Akumulasi RAM Terbebaskan: $totalFreedMb MB")
+                Spacer(Modifier.height(6.dp))
+                Text("Waktu Auto Kill Terakhir: $lastTime")
+                Text("Status Eksekusi Terakhir: $lastStatus")
+                Spacer(Modifier.height(10.dp))
+                OutlinedButton(onClick = { refreshAllStatus() }) {
+                    Text("Perbarui Log")
                 }
             }
         }
