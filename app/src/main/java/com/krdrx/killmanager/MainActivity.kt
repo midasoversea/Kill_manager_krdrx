@@ -623,18 +623,18 @@ fun KillManagerApp(
                 }
             }
             2 -> SettingsScreen(
-                modifier = Modifier.padding(innerPadding,
+                modifier = Modifier.padding(innerPadding
+                    ),
+                themeMode = themeMode,
+                onThemeModeChange = onThemeModeChange,
+                autoKillOnLock = autoKillOnLock,
+                onAutoKillOnLockChange = onAutoKillOnLockChange,
                         whitelistCount = whitelist.size,
                         onResetWhitelist = {
                             val defSet = setOf("com.krdrx.killmanager", "moe.shizuku.privileged.api")
                             whitelist = defSet
                         }
-                    ),
-                themeMode = themeMode,
-                onThemeModeChange = onThemeModeChange,
-                autoKillOnLock = autoKillOnLock,
-                onAutoKillOnLockChange = onAutoKillOnLockChange
-            )
+                    )
         }
 
         selectedAppForSheet?.let { target ->
