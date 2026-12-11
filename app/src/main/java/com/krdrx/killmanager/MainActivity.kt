@@ -11,7 +11,9 @@ import android.os.Build
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
@@ -914,16 +916,35 @@ fun ResourcesScreen(
 @Composable
 fun SettingsScreen(
     modifier: Modifier = Modifier,
-    autoKillEnabled: Boolean,
-    onToggleAutoKill: (Boolean) -> Unit,
-    whitelistCount: Int,
-    onResetWhitelist: () -> Unit
+    themeMode: Int = 0,
+    onThemeModeChange: (Int) -> Unit = {},
+    autoKillOnLock: Boolean = false,
+    onAutoKillOnLockChange: (Boolean) -> Unit = {},
+    whitelistCount: Int = 0,
+    onResetWhitelist: () -> Unit = {}
 ) {
     Column(
         modifier = modifier
             .fillMaxSize()
             .padding(20.dp)
     ) {
+        Text(
+            text = "Tampilan (Tema)",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(0 to "Sistem", 1 to "Terang", 2 to "Gelap").forEach { (mode, label) ->
+                FilterChip(
+                    selected = themeMode == mode,
+                    onClick = { onThemeModeChange(mode) },
+                    label = { Text(label) }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
         Text(
             text = "Pengaturan Otomatisasi",
             style = MaterialTheme.typography.titleMedium,
@@ -950,8 +971,8 @@ fun SettingsScreen(
                     }
                     Spacer(Modifier.width(12.dp))
                     androidx.compose.material3.Switch(
-                        checked = autoKillEnabled,
-                        onCheckedChange = onToggleAutoKill
+                        checked = autoKillOnLock,
+                        onCheckedChange = onAutoKillOnLockChange
                     )
                 }
             }
