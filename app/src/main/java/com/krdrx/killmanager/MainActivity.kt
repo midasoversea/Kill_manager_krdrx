@@ -13,6 +13,8 @@ import android.provider.Settings
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.Button
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.DisposableEffect
@@ -901,17 +903,48 @@ fun ResourcesScreen(
         Spacer(Modifier.height(12.dp))
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
-                Text(
-                    text = "RAM Terbebaskan (Sesi Terakhir): $lastFreedMb MB",
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.primary
+                val logRows = listOf(
+                    Triple("RAM Bebas (Sesi Terakhir)", "$lastFreedMb MB", true),
+                    Triple("Total Akumulasi RAM Bebas", "$totalFreedMb MB", false),
+                    Triple("Waktu Auto Kill Terakhir", lastTime, false),
+                    Triple("Status Eksekusi Terakhir", lastStatus, false)
                 )
-                Text("Total Akumulasi RAM Terbebaskan: $totalFreedMb MB")
-                Spacer(Modifier.height(6.dp))
-                Text("Waktu Auto Kill Terakhir: $lastTime")
-                Text("Status Eksekusi Terakhir: $lastStatus")
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(onClick = { refreshAllStatus() }) {
+
+                logRows.forEachIndexed { index, (label, value, highlight) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1.1f)
+                        )
+                        Text(
+                            text = value,
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            textAlign = TextAlign.End,
+                            color = if (highlight) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(0.9f)
+                        )
+                    }
+                    if (index < logRows.lastIndex) {
+                        HorizontalDivider(
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(
+                    onClick = { refreshAllStatus() },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text("Perbarui Log")
                 }
             }
