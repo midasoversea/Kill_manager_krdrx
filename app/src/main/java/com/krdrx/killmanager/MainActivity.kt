@@ -623,7 +623,13 @@ fun KillManagerApp(
                 }
             }
             2 -> SettingsScreen(
-                modifier = Modifier.padding(innerPadding),
+                modifier = Modifier.padding(innerPadding,
+                        whitelistCount = whitelist.size,
+                        onResetWhitelist = {
+                            val defSet = setOf("com.krdrx.killmanager", "moe.shizuku.privileged.api")
+                            whitelist = defSet
+                        }
+                    ),
                 themeMode = themeMode,
                 onThemeModeChange = onThemeModeChange,
                 autoKillOnLock = autoKillOnLock,
@@ -782,7 +788,7 @@ fun ResourcesScreen(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val prefs = remember { context.getSharedPreferences("krdrx_prefs", Context.MODE_PRIVATE) }
+    val prefs = remember { context.getSharedPreferences("killmanager_prefs", Context.MODE_PRIVATE) }
 
     var shizukuBinderAlive by remember { mutableStateOf(ShellExecutor.isShizukuBinderAlive()) }
     var shizukuGranted by remember { mutableStateOf(ShellExecutor.isShizukuReady()) }

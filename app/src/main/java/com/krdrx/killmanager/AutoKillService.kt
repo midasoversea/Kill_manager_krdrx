@@ -51,7 +51,7 @@ class AutoKillService : Service() {
     }
 
     private fun triggerDelayedScreenLockKill() {
-        val prefs = getSharedPreferences("krdrx_prefs", Context.MODE_PRIVATE)
+        val prefs = getSharedPreferences("killmanager_prefs", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("auto_kill_screen_lock", false)) return
 
         pendingKillJob?.cancel()
