@@ -953,20 +953,6 @@ fun ResourcesScreen(
                         )
                     }
                 }
-
-                Spacer(Modifier.height(12.dp))
-                OutlinedButton(
-                    onClick = { refreshAllStatus() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 44.dp),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 16.dp, vertical = 10.dp)
-                ) {
-                    Text(
-                        text = "Perbarui Log",
-                        maxLines = 1
-                    )
-                }
             }
         }
     }
