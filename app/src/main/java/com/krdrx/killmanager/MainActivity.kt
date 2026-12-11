@@ -25,6 +25,9 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import android.os.Bundle
+import org.json.JSONObject
+import org.json.JSONArray
+import androidx.activity.compose.rememberLauncherForActivityResult
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -546,6 +549,8 @@ fun KillManagerApp(
                 modifier = Modifier.padding(innerPadding),
                 totalApps = appList.size,
                 whitelistCount = whitelist.size,
+                        whitelistPackages = whitelist,
+                        onImportWhitelist = { imported -> whitelist = imported },
                 autoKillEnabled = autoKillOnLock
             )
             1 -> LazyColumn(
@@ -790,6 +795,8 @@ fun ResourcesScreen(
     modifier: Modifier = Modifier,
     totalApps: Int,
     whitelistCount: Int = 0,
+    whitelistPackages: Set<String> = emptySet(),
+    onImportWhitelist: (Set<String>) -> Unit = {},
     autoKillEnabled: Boolean = false
 ) {
     val context = LocalContext.current
@@ -1037,6 +1044,96 @@ fun SettingsScreen(
                     fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(8.dp))
+                val backupContext = androidx.compose.ui.platform.LocalContext.current
+
+                val exportLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.CreateDocument("application/json")
+                ) { uri ->
+                    if (uri != null) {
+                        try {
+                            val root = JSONObject().apply {
+                                put("app", "KRDRX-Kill Manager")
+                                put("version", 1)
+                                put("count", whitelistPackages.size)
+                                put("packages", JSONArray(whitelistPackages.sorted()))
+                            }
+                            backupContext.contentResolver.openOutputStream(uri)?.use { out ->
+                                out.write(root.toString(2).toByteArray(Charsets.UTF_8))
+                            }
+                            Toast.makeText(
+                                backupContext,
+                                "Backup berhasil (${whitelistPackages.size} aplikasi)",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } catch (e: Exception) {
+                            Toast.makeText(
+                                backupContext,
+                                "Gagal export: ${e.message}",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+
+                val importLauncher = rememberLauncherForActivityResult(
+                    contract = ActivityResultContracts.OpenDocument()
+                ) { uri ->
+                    if (uri != null) {
+                        try {
+                            val raw = backupContext.contentResolver.openInputStream(uri)
+                                ?.bufferedReader(Charsets.UTF_8)
+                                ?.use { it.readText() } ?: ""
+                            val json = JSONObject(raw)
+                            val arr = json.optJSONArray("packages") ?: JSONArray()
+                            val restored = mutableSetOf<String>()
+                            for (i in 0 until arr.length()) {
+                                val pkg = arr.optString(i).trim()
+                                if (pkg.isNotEmpty()) restored.add(pkg)
+                            }
+                            if (restored.isNotEmpty()) {
+                                onImportWhitelist(restored)
+                                Toast.makeText(
+                                    backupContext,
+                                    "Restore berhasil (${restored.size} aplikasi)",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                Toast.makeText(
+                                    backupContext,
+                                    "File backup kosong atau format tidak valid",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        } catch (e: Exception) {
+                            Toast.makeText(
+                                backupContext,
+                                "Gagal import: ${e.message}",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { exportLauncher.launch("krdrx_whitelist_backup.json") },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Export JSON", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = { importLauncher.launch(arrayOf("application/json", "*/*")) },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Import JSON", maxLines = 1)
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
                 OutlinedButton(onClick = onResetWhitelist) {
                     Text("Reset Whitelist ke Default")
                 }
