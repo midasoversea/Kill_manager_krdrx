@@ -134,4 +134,25 @@ object ShellExecutor {
         val mode = if (lock) "ignore" else "allow"
         return runCommand("cmd appops set --user 0 \"$pkg\" RUN_IN_BACKGROUND $mode && cmd appops set --user 0 \"$pkg\" RUN_ANY_IN_BACKGROUND $mode")
     }
+
+    fun getRunningPackageMemoryMap(): Map<String, Int> {
+        val (ok, out) = runCommand("ps -A -o RSS,ARGS")
+        if (!ok || out.isBlank()) return emptyMap()
+        val result = mutableMapOf<String, Int>()
+        out.lineSequence().drop(1).forEach { line ->
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) return@forEach
+            val spaceIdx = trimmed.indexOfFirst { it.isWhitespace() }
+            if (spaceIdx <= 0) return@forEach
+            val rssKb = trimmed.substring(0, spaceIdx).trim().toIntOrNull() ?: return@forEach
+            val cmdPart = trimmed.substring(spaceIdx).trim()
+            val pkg = cmdPart.substringBefore(':').substringBefore(' ')
+            if (pkg.contains('.') && !pkg.startsWith("/")) {
+                val mb = (rssKb / 1024).coerceAtLeast(1)
+                result[pkg] = (result[pkg] ?: 0) + mb
+            }
+        }
+        return result
+    }
+
 }

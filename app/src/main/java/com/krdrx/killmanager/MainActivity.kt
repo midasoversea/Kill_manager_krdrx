@@ -8,8 +8,6 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
 import android.os.Build
-import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.compose.material.icons.filled.Info
@@ -18,7 +16,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.runtime.DisposableEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -774,7 +772,12 @@ fun ActionOptionRow(icon: ImageVector, title: String, onClick: () -> Unit) {
 }
 
 @Composable
-fun ResourcesScreen(modifier: Modifier = Modifier, totalApps: Int) {
+fun ResourcesScreen(
+    modifier: Modifier = Modifier,
+    totalApps: Int,
+    whitelistCount: Int = 0,
+    autoKillEnabled: Boolean = false
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val prefs = remember { context.getSharedPreferences("krdrx_prefs", Context.MODE_PRIVATE) }
@@ -801,7 +804,6 @@ fun ResourcesScreen(modifier: Modifier = Modifier, totalApps: Int) {
         totalFreedMb = prefs.getLong("total_freed_ram_mb", 0L)
     }
 
-    // Otomatis mendeteksi saat binder Shizuku terhubung atau saat pengguna kembali ke aplikasi
     DisposableEffect(lifecycleOwner) {
         val binderListener = Shizuku.OnBinderReceivedListener {
             refreshAllStatus()
@@ -843,6 +845,8 @@ fun ResourcesScreen(modifier: Modifier = Modifier, totalApps: Int) {
         Card(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text("Aplikasi Terpantau: $totalApps")
+                Text("Aplikasi Whitelist: $whitelistCount")
+                Text("Auto Kill Screen Lock: ${if (autoKillEnabled) "Aktif" else "Nonaktif"}")
                 Text("Alokasi Heap Aplikasi: $usedMemMb MB")
                 Spacer(Modifier.height(6.dp))
                 val statusText = when {
@@ -901,6 +905,69 @@ fun ResourcesScreen(modifier: Modifier = Modifier, totalApps: Int) {
                 Spacer(Modifier.height(10.dp))
                 OutlinedButton(onClick = { refreshAllStatus() }) {
                     Text("Perbarui Log")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun SettingsScreen(
+    modifier: Modifier = Modifier,
+    autoKillEnabled: Boolean,
+    onToggleAutoKill: (Boolean) -> Unit,
+    whitelistCount: Int,
+    onResetWhitelist: () -> Unit
+) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(20.dp)
+    ) {
+        Text(
+            text = "Pengaturan Otomatisasi",
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(12.dp))
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Auto Kill on Screen Lock",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Otomatis mematikan semua aplikasi non-whitelist 2,5 detik setelah layar dikunci",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    androidx.compose.material3.Switch(
+                        checked = autoKillEnabled,
+                        onCheckedChange = onToggleAutoKill
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(
+                    text = "Daftar Whitelist ($whitelistCount aplikasi dilindungi)",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(Modifier.height(8.dp))
+                OutlinedButton(onClick = onResetWhitelist) {
+                    Text("Reset Whitelist ke Default")
                 }
             }
         }
