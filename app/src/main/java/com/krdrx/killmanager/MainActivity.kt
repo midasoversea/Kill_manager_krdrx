@@ -165,6 +165,64 @@ data class AppProcessItem(
     val isRunning: Boolean
 )
 
+
+object WhitelistStorage {
+    private const val PREFS_NAME = "killmanager_prefs"
+    private const val LEGACY_SET_KEY = "whitelist_pkgs"
+    private const val JSON_KEY = "whitelist_pkgs_json"
+
+    private val CORE_PROTECTED = setOf(
+        "com.krdrx.killmanager",
+        "moe.shizuku.privileged.api"
+    )
+
+    fun normalize(raw: String): String = raw.substringBefore(':').trim()
+
+    fun load(context: Context): Set<String> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val result = linkedSetOf<String>()
+        result.addAll(CORE_PROTECTED)
+
+        val jsonStr = prefs.getString(JSON_KEY, null)
+        if (!jsonStr.isNullOrBlank()) {
+            try {
+                val arr = org.json.JSONArray(jsonStr)
+                for (i in 0 until arr.length()) {
+                    val pkg = normalize(arr.optString(i))
+                    if (pkg.isNotEmpty()) result.add(pkg)
+                }
+                return result
+            } catch (_: Exception) {}
+        }
+
+        val legacySet = prefs.getStringSet(LEGACY_SET_KEY, emptySet()) ?: emptySet()
+        legacySet.map { normalize(it) }.filter { it.isNotEmpty() }.forEach { result.add(it) }
+        save(context, result)
+        return result
+    }
+
+    fun save(context: Context, packages: Set<String>): Set<String> {
+        val clean = linkedSetOf<String>()
+        clean.addAll(CORE_PROTECTED)
+        packages.map { normalize(it) }.filter { it.isNotEmpty() }.forEach { clean.add(it) }
+
+        val arr = org.json.JSONArray(clean.sorted())
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit()
+            .putString(JSON_KEY, arr.toString())
+            .putStringSet(LEGACY_SET_KEY, HashSet(clean))
+            .commit()
+        return clean
+    }
+
+    fun isProtected(processOrPkg: String, whitelist: Set<String>): Boolean {
+        val basePkg = normalize(processOrPkg)
+        if (basePkg.isEmpty()) return true
+        if (basePkg in CORE_PROTECTED) return true
+        return whitelist.any { normalize(it) == basePkg }
+    }
+}
+
 class MainActivity : ComponentActivity() {
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
         val msg = if (grantResult == PackageManager.PERMISSION_GRANTED) {
@@ -279,13 +337,13 @@ fun KillManagerApp(
     var appList by remember { mutableStateOf<List<AppProcessItem>>(emptyList()) }
     var selectedAppForSheet by remember { mutableStateOf<AppProcessItem?>(null) }
     var whitelist by remember {
-        val saved = prefs.getStringSet("whitelist_pkgs", null)
+        val saved = WhitelistStorage.load(context)
         mutableStateOf(saved ?: defaultWhitelist)
     }
 
     fun updateWhitelist(newSet: Set<String>) {
         whitelist = newSet
-        prefs.edit().putStringSet("whitelist_pkgs", newSet).apply()
+        WhitelistStorage.save(context, newSet)
     }
 
     fun loadApps() {
@@ -338,7 +396,7 @@ fun KillManagerApp(
     }
 
     val killableTargets = remember(appList, whitelist) {
-        appList.filter { !it.isSystem && !whitelist.contains(it.packageName) && it.isRunning && !it.isSuspended }
+        appList.filter { !it.isSystem && !WhitelistStorage.isProtected(it.packageName, whitelist) && it.isRunning && !it.isSuspended }
     }
 
     Scaffold(
@@ -550,7 +608,7 @@ fun KillManagerApp(
                 totalApps = appList.size,
                 whitelistCount = whitelist.size,
                         whitelistPackages = whitelist,
-                        onImportWhitelist = { imported -> whitelist = imported },
+                        onImportWhitelist = { imported -> whitelist = WhitelistStorage.save(context, imported) },
                 autoKillEnabled = autoKillOnLock
             )
             1 -> LazyColumn(

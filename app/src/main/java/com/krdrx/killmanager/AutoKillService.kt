@@ -78,7 +78,7 @@ class AutoKillService : Service() {
                     "moe.shizuku.privileged.api",
                     "com.termux"
                 )
-                val whitelist = prefs.getStringSet("whitelist_pkgs", defaultWhitelist) ?: defaultWhitelist
+                val whitelist = WhitelistStorage.load(this)
 
                 val targets = findRunningUserPackages(whitelist)
                 if (targets.isNotEmpty()) {
@@ -116,7 +116,7 @@ class AutoKillService : Service() {
         val installedUserPkgs = pm.getInstalledApplications(PackageManager.GET_META_DATA)
             .filter { info ->
                 val isSys = (info.flags and ApplicationInfo.FLAG_SYSTEM) != 0
-                !isSys && !whitelist.contains(info.packageName)
+                !isSys && !WhitelistStorage.isProtected(info.packageName, whitelist)
             }
             .map { it.packageName }
             .toSet()
