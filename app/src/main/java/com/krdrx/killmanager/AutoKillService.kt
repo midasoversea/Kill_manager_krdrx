@@ -78,7 +78,7 @@ class AutoKillService : Service() {
                     "moe.shizuku.privileged.api",
                     "com.termux"
                 )
-                val whitelist = WhitelistStorage.load(this)
+                val whitelist = WhitelistStorage.load(this@AutoKillService)
 
                 val targets = findRunningUserPackages(whitelist)
                 if (targets.isNotEmpty()) {
