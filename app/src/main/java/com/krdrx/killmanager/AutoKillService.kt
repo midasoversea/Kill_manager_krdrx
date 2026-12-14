@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -163,10 +164,22 @@ class AutoKillService : Service() {
     }
 
     private fun buildNotification(text: String): Notification {
+        val openProcessesIntent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            putExtra("open_tab", "processes")
+        }
+        val contentPendingIntent = PendingIntent.getActivity(
+            this,
+            702,
+            openProcessesIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Auto Kill on Screen Lock Aktif")
             .setContentText(text)
             .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+            .setContentIntent(contentPendingIntent)
             .setOngoing(true)
             .build()
     }
